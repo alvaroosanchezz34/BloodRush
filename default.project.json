@@ -1,0 +1,115 @@
+{
+	"name": "BloodRush",
+	"tree": {
+		"$className": "DataModel",
+
+		"ReplicatedStorage": {
+			"$className": "ReplicatedStorage",
+			"Shared": {
+				"$path": "src/shared"
+			}
+		},
+
+		"ServerScriptService": {
+			"$className": "ServerScriptService",
+			"Server": {
+				"$path": "src/server"
+			}
+		},
+
+		"StarterPlayer": {
+			"$className": "StarterPlayer",
+			"$properties": {
+				"CameraMode": "LockFirstPerson",
+				"EnableMouseLockOption": false
+			},
+			"StarterPlayerScripts": {
+				"$className": "StarterPlayerScripts",
+				"Client": {
+					"$path": "src/client"
+				}
+			}
+		},
+
+		"Workspace": {
+			"$className": "Workspace",
+			"$properties": {
+				"StreamingEnabled": false
+			},
+			"Graybox": {
+				"$className": "Folder",
+				"Floor": {
+					"$className": "Part",
+					"$properties": {
+						"Anchored": true,
+						"Size": [512, 4, 512],
+						"Position": [0, -2, 0],
+						"Color": [0.13, 0.13, 0.14],
+						"Material": "Concrete",
+						"TopSurface": "Smooth",
+						"BottomSurface": "Smooth"
+					}
+				},
+				"Spawn": {
+					"$className": "SpawnLocation",
+					"$properties": {
+						"Anchored": true,
+						"Size": [8, 1, 8],
+						"Position": [0, 0.5, 0],
+						"Color": [0.45, 0.06, 0.07],
+						"Material": "Metal",
+						"Duration": 0,
+						"Neutral": true
+					}
+				}
+			}
+		},
+
+		"Lighting": {
+			"$className": "Lighting",
+			"$properties": {
+				"LightingStyle": "Realistic",
+				"PrioritizeLightingQuality": false,
+				"Brightness": 1.5,
+				"ClockTime": 0,
+				"Ambient": [0.14, 0.11, 0.11],
+				"OutdoorAmbient": [0.18, 0.12, 0.12],
+				"GlobalShadows": true,
+				"EnvironmentDiffuseScale": 0.2,
+				"EnvironmentSpecularScale": 0.4,
+				"FogColor": [0.08, 0.04, 0.04],
+				"FogStart": 40,
+				"FogEnd": 600
+			},
+			"Grade": {
+				"$className": "ColorCorrectionEffect",
+				"$properties": {
+					"Contrast": 0.18,
+					"Saturation": -0.3,
+					"Brightness": -0.02,
+					"TintColor": [1, 0.93, 0.9]
+				}
+			},
+			"Bloom": {
+				"$className": "BloomEffect",
+				"$properties": {
+					"Intensity": 0.5,
+					"Size": 18,
+					"Threshold": 1.4
+				}
+			}
+		},
+
+		"SoundService": {
+			"$className": "SoundService",
+			"Master": {
+				"$className": "SoundGroup",
+				"$properties": { "Volume": 1 },
+				"Music": { "$className": "SoundGroup", "$properties": { "Volume": 0.7 } },
+				"SFX": { "$className": "SoundGroup", "$properties": { "Volume": 0.9 } },
+				"Voice": { "$className": "SoundGroup", "$properties": { "Volume": 1 } },
+				"UI": { "$className": "SoundGroup", "$properties": { "Volume": 0.8 } }
+			}
+		}
+	}
+}

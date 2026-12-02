@@ -1,0 +1,4 @@
+std = "roblox+testez"
+
+[rules]
+# Luau string interpolation and generics are fully supported by selene's Luau parser.
