@@ -13,7 +13,7 @@
 rokit install
 ```
 
-   This installs the exact versions in `rokit.toml` (Rojo 7.7.1, selene 0.29.0, StyLua 2.1.0, Wally 0.3.2).
+   This installs the exact versions in `rokit.toml` (Rojo 7.7.1, selene 0.29.0, StyLua 2.1.0, Wally 0.3.2, Lune 0.11.2).
 
 2. Generate the selene Roblox standard library (writes `roblox.yml`, git-ignored):
 
@@ -69,7 +69,7 @@ Open it in Studio and press **Run**. See `docs/TESTING.md`.
 - Releases are tagged `vMAJOR.MINOR.PATCH`; `GameConfig.Version` is bumped in the same commit.
 
 ## Continuous integration
-`.github/workflows/ci.yml` installs the pinned tools and runs `scripts/check.sh` on every push and pull request. TestEZ suites need Roblox Studio and are therefore run manually (see TESTING.md) until a cloud test runner is introduced.
+`.github/workflows/ci.yml` installs the pinned tools and runs `scripts/check.sh` (format, lint, builds and the offline Lune unit tests) on every push and pull request. Specs that need the live DataModel run in the Studio test place (see TESTING.md).
 
 ## Publishing
 1. `rojo build default.project.json -o BloodRush.rbxlx`

@@ -6,7 +6,8 @@
 	mouse and gamepad support in one place and makes rebinding a data change.
 
 	Each action lists KeyCodes (keyboard + gamepad buttons) and UserInputTypes
-	(mouse buttons). Movement axes use WASD / left thumbstick and are handled separately.
+	(mouse buttons). Movement axes use MoveKeys / left thumbstick; look uses the mouse /
+	right thumbstick.
 ]]
 
 local Freeze = require(script.Parent.Parent.Util.Freeze)
@@ -36,6 +37,15 @@ local InputConfig = {
 		Restart = bind({ Enum.KeyCode.Backspace, Enum.KeyCode.ButtonSelect }),
 		-- Escape is reserved by the Roblox core menu and cannot be bound reliably.
 		Pause = bind({ Enum.KeyCode.P, Enum.KeyCode.ButtonStart }),
+		ToggleDebug = bind({ Enum.KeyCode.F3 }), -- movement telemetry overlay
+	},
+
+	-- Keyboard movement keys. Gamepad movement uses the left thumbstick.
+	MoveKeys = {
+		Forward = { Enum.KeyCode.W },
+		Back = { Enum.KeyCode.S },
+		Left = { Enum.KeyCode.A },
+		Right = { Enum.KeyCode.D },
 	},
 
 	Look = {

@@ -4,7 +4,7 @@ A milestone is **done** only when every acceptance criterion is met, `scripts/ch
 
 ---
 
-## M1 — Foundation ✅ (this milestone)
+## M1 — Foundation ✅ verified in Studio (2026-12-02: boot handshake clean, 47/47 TestEZ tests passed)
 
 **Scope:** Rojo project, folder structure, Git setup, configuration, tooling, technical documentation.
 
@@ -29,9 +29,11 @@ Criteria 2–5 require Roblox Studio and must be confirmed by a developer on a W
 
 ---
 
-## M2 — Graybox movement prototype
+## M2 — Graybox movement prototype 🔶 implemented, awaiting Studio playtest
 
 **Scope:** InputController, MovementCore (pure), MovementController, CameraController, debug overlay, PlayerService (character spawn via `LoadCharacterAsync` after `ClientReady`, fast restart, movement sanity checks), Movement Lab graybox level.
+
+**Status:** all code written; `scripts/check.sh` passes; MovementCore's 31 unit tests pass offline (Lune), including frame-rate independence. Everything that involves Roblox physics, the camera, input devices and replication is **not yet verified** and needs the Studio playtest below. Deferred: the "flow loop" circuit of the Movement Lab (added after the first feel pass, once station tuning is stable).
 
 **Acceptance criteria**
 - Run, jump (coyote + buffer), double jump, slide, slide-jump, dash (3 charges), wall jump all work and chain without input lock.

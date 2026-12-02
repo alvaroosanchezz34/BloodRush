@@ -23,8 +23,8 @@ type GameConfig = {
 
 local GameConfig: GameConfig = {
 	Title = "BLOOD//RUSH",
-	Version = "0.1.0",
-	Milestone = "M1-Foundation",
+	Version = "0.2.0",
+	Milestone = "M2-Movement",
 	LogLevel = "Info",
 	StrictConfigValidation = true,
 	MaxPlayersPerServer = 1,

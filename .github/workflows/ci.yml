@@ -11,6 +11,7 @@ jobs:
       ROJO_VERSION: 7.7.1
       SELENE_VERSION: 0.29.0
       STYLUA_VERSION: 2.1.0
+      LUNE_VERSION: 0.11.2
     steps:
       - uses: actions/checkout@v4
 
@@ -22,12 +23,13 @@ jobs:
           curl -fsSL -o rojo.zip "https://github.com/rojo-rbx/rojo/releases/download/v${ROJO_VERSION}/rojo-${ROJO_VERSION}-linux-x86_64.zip"
           curl -fsSL -o selene.zip "https://github.com/Kampfkarren/selene/releases/download/${SELENE_VERSION}/selene-${SELENE_VERSION}-linux.zip"
           curl -fsSL -o stylua.zip "https://github.com/JohnnyMorganz/StyLua/releases/download/v${STYLUA_VERSION}/stylua-linux-x86_64.zip"
-          for archive in rojo.zip selene.zip stylua.zip; do unzip -o -q "$archive" -d "$HOME/bin"; done
-          chmod +x "$HOME/bin/rojo" "$HOME/bin/selene" "$HOME/bin/stylua"
+          curl -fsSL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip"
+          for archive in rojo.zip selene.zip stylua.zip lune.zip; do unzip -o -q "$archive" -d "$HOME/bin"; done
+          chmod +x "$HOME/bin/rojo" "$HOME/bin/selene" "$HOME/bin/stylua" "$HOME/bin/lune"
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
       - name: Generate selene Roblox standard library
         run: selene generate-roblox-std
 
-      - name: Static checks
+      - name: Static checks and offline unit tests
         run: ./scripts/check.sh

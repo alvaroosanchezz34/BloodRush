@@ -81,14 +81,33 @@ function ConfigValidator.validateMovement(movement: any, errors: Errors)
 	allPositive(errors, "Movement.Camera", movement.Camera)
 	allPositive(errors, "Movement.Validation", movement.Validation)
 
-	local ground, air, jump, slide, dash, camera, validation =
-		movement.Ground,
-		movement.Air,
-		movement.Jump,
-		movement.Slide,
-		movement.Dash,
-		movement.Camera,
-		movement.Validation
+	local character = movement.Character
+	local ground = movement.Ground
+	local air = movement.Air
+	local jump = movement.Jump
+	local slide = movement.Slide
+	local dash = movement.Dash
+	local camera = movement.Camera
+	local validation = movement.Validation
+
+	if character.CrouchStepHeight >= character.StepHeight then
+		fail(errors, "Movement.Character.CrouchStepHeight must be below StepHeight")
+	end
+	if character.GroundProbeRadius >= character.RootSize / 2 then
+		fail(errors, "Movement.Character.GroundProbeRadius must be smaller than half of RootSize")
+	end
+	if camera.EyeHeight > character.RootSize / 2 + character.UpperColliderHeight then
+		fail(errors, "Movement.Camera.EyeHeight must stay inside the standing body")
+	end
+	if camera.EyeHeight + slide.CameraOffsetY > character.RootSize / 2 then
+		fail(errors, "Movement.Camera.EyeHeight + Slide.CameraOffsetY must stay inside the crouched body")
+	end
+	if slide.CrouchSpeed >= ground.MaxSpeed then
+		fail(errors, "Movement.Slide.CrouchSpeed must be below Ground.MaxSpeed")
+	end
+	if slide.MaxSlopeSpeed < slide.MaxSpeed then
+		fail(errors, "Movement.Slide.MaxSlopeSpeed must be >= Slide.MaxSpeed")
+	end
 
 	inRange(errors, "Movement.Ground.MaxSlopeDegrees", ground.MaxSlopeDegrees, 1, 89)
 	inRange(errors, "Movement.Jump.CoyoteTime", jump.CoyoteTime, 0, 0.3)
@@ -97,7 +116,6 @@ function ConfigValidator.validateMovement(movement: any, errors: Errors)
 	if not (isNumber(jump.AirJumps) and jump.AirJumps >= 0 and jump.AirJumps % 1 == 0) then
 		fail(errors, "Movement.Jump.AirJumps must be an integer >= 0")
 	end
-	inRange(errors, "Movement.Slide.HeightScale", slide.HeightScale, 0.2, 1)
 	inRange(errors, "Movement.WallJump.InputInfluence", movement.WallJump.InputInfluence, 0, 1)
 	inRange(errors, "Movement.WallJump.MinWallNormalDot", movement.WallJump.MinWallNormalDot, 0, 1)
 	positiveInteger(errors, "Movement.Dash.Charges", dash.Charges)
@@ -121,7 +139,7 @@ function ConfigValidator.validateMovement(movement: any, errors: Errors)
 	if camera.SpeedFovMinSpeed >= camera.SpeedFovMaxSpeed then
 		fail(errors, "Movement.Camera.SpeedFovMinSpeed must be below SpeedFovMaxSpeed")
 	end
-	if validation.MaxHorizontalSpeed <= math.max(dash.Speed, slide.MaxSpeed) then
+	if validation.MaxHorizontalSpeed <= math.max(dash.Speed, slide.MaxSlopeSpeed) then
 		fail(errors, "Movement.Validation.MaxHorizontalSpeed must exceed the fastest legitimate movement speed")
 	end
 	if validation.MaxVerticalSpeed <= air.MaxFallSpeed then
@@ -525,6 +543,20 @@ function ConfigValidator.validateInput(input: any, errors: Errors)
 		for _, inputType in binding.Inputs do
 			if typeof(inputType) ~= "EnumItem" or inputType.EnumType ~= Enum.UserInputType then
 				fail(errors, `Input.Actions.{action}.Inputs contains a non-UserInputType value`)
+			end
+		end
+	end
+	for direction, keys in input.MoveKeys do
+		if #keys == 0 then
+			fail(errors, `Input.MoveKeys.{direction} has no keys`)
+		end
+		for _, key in keys do
+			if typeof(key) ~= "EnumItem" or key.EnumType ~= Enum.KeyCode then
+				fail(errors, `Input.MoveKeys.{direction} contains a non-KeyCode value`)
+			elseif keyOwners[key] then
+				fail(errors, `Input.MoveKeys.{direction} reuses {key.Name}, already bound to {keyOwners[key]}`)
+			else
+				keyOwners[key] = `MoveKeys.{direction}`
 			end
 		end
 	end

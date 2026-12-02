@@ -10,6 +10,13 @@
 			}
 		},
 
+		"Players": {
+			"$className": "Players",
+			"$properties": {
+				"CharacterAutoLoads": false
+			}
+		},
+
 		"ServerScriptService": {
 			"$className": "ServerScriptService",
 			"Server": {
@@ -28,6 +35,12 @@
 				"Client": {
 					"$path": "src/client"
 				}
+			},
+			"StarterCharacterScripts": {
+				"$className": "StarterCharacterScripts",
+				"Animate": {
+					"$path": "src/character/Animate.client.luau"
+				}
 			}
 		},
 
@@ -35,33 +48,6 @@
 			"$className": "Workspace",
 			"$properties": {
 				"StreamingEnabled": false
-			},
-			"Graybox": {
-				"$className": "Folder",
-				"Floor": {
-					"$className": "Part",
-					"$properties": {
-						"Anchored": true,
-						"Size": [512, 4, 512],
-						"Position": [0, -2, 0],
-						"Color": [0.13, 0.13, 0.14],
-						"Material": "Concrete",
-						"TopSurface": "Smooth",
-						"BottomSurface": "Smooth"
-					}
-				},
-				"Spawn": {
-					"$className": "SpawnLocation",
-					"$properties": {
-						"Anchored": true,
-						"Size": [8, 1, 8],
-						"Position": [0, 0.5, 0],
-						"Color": [0.45, 0.06, 0.07],
-						"Material": "Metal",
-						"Duration": 0,
-						"Neutral": true
-					}
-				}
 			}
 		},
 
@@ -72,8 +58,8 @@
 				"PrioritizeLightingQuality": false,
 				"Brightness": 1.5,
 				"ClockTime": 0,
-				"Ambient": [0.14, 0.11, 0.11],
-				"OutdoorAmbient": [0.18, 0.12, 0.12],
+				"Ambient": [0.34, 0.31, 0.3],
+				"OutdoorAmbient": [0.36, 0.32, 0.31],
 				"GlobalShadows": true,
 				"EnvironmentDiffuseScale": 0.2,
 				"EnvironmentSpecularScale": 0.4,

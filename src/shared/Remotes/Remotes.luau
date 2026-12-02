@@ -41,6 +41,16 @@ local DEFINITIONS: { [string]: Definition } = {
 		Direction = "ServerToClient",
 		Description = "Server -> client diagnostic notice (build info, config warnings).",
 	},
+	RequestRestart = {
+		Kind = "RemoteEvent",
+		Direction = "ClientToServer",
+		Description = "Player asks to restart at the current spawn. Rate-limited by PlayerService.",
+	},
+	CharacterReset = {
+		Kind = "RemoteEvent",
+		Direction = "ServerToClient",
+		Description = "Server moved the character (spawn, restart, fall, correction); client resets movement state. Arg: reason string.",
+	},
 }
 
 local Remotes = {}

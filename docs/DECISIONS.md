@@ -33,9 +33,9 @@ Short records of decisions that shape the codebase. New decisions are appended; 
 **Status:** Accepted (M1)
 **Decision:** The shipped game uses only Roblox services and our own modules. TestEZ is a dev dependency installed by Wally for the test place only.
 
-### ADR-007 — Movement implementation: Humanoid state machine disabled, velocity-driven root
-**Status:** Proposed — to be confirmed by the M2 spike (risk R1)
-**Decision:** Keep the Humanoid for character compatibility, set `EvaluateStateMachine = false`, drive `HumanoidRootPart.AssemblyLinearVelocity` from a pure `MovementCore` each `PreSimulation`, keep upright with `AlignOrientation`, probe ground/walls with shapecasts.
+### ADR-007 — Movement implementation: hovering body, Humanoid state machine disabled, velocity-driven root
+**Status:** Implemented (M2) — pending Studio validation (risk R1)
+**Decision:** A server-built `StarterCharacter` (root cube + upper collider + head, frictionless) keeps a Humanoid for compatibility with `EvaluateStateMachine = false`. The client drives `HumanoidRootPart.AssemblyLinearVelocity` from the pure `MovementCore` each `PreSimulation`; a `VectorForce` cancels engine gravity, a rigid `AlignOrientation` keeps it upright, and a hover correction holds the root `StepHeight` above the ground (steps pass under the collider). Ground/wall/ceiling are probed with `Spherecast`, `Raycast` and `GetPartBoundsInBox`. Velocity changes caused by collisions are adopted from physics each step.
 **Alternative:** `ControllerManager` with `GroundController`/`AirController`. Chosen only if the spike shows unsolvable collision or replication issues, since its acceleration model is less controllable for momentum preservation.
 
 ### ADR-008 — Instance-path `require`s
@@ -60,4 +60,13 @@ Short records of decisions that shape the codebase. New decisions are appended; 
 
 ### ADR-013 — Toolchain pinned with Rokit
 **Status:** Accepted (M1)
-**Decision:** `rokit.toml` pins Rojo 7.7.1, selene 0.29.0, StyLua 2.1.0, Wally 0.3.2. CI downloads the same versions. Bumps are deliberate commits that re-run `scripts/check.sh`.
+**Decision:** `rokit.toml` pins Rojo 7.7.1, selene 0.29.0, StyLua 2.1.0, Wally 0.3.2, Lune 0.11.2. CI downloads the same versions. Bumps are deliberate commits that re-run `scripts/check.sh`.
+
+### ADR-014 — Offline unit tests with Lune
+**Status:** Accepted (M2)
+**Decision:** `tools/lune/run-tests.luau` runs the specs that only need pure Luau and Roblox datatypes (from `@lune/roblox`) outside Studio, emulating Rojo's `script`/`require` mapping and the TestEZ subset we use. It is part of `scripts/check.sh` and CI. Specs that need the live DataModel (currently `Cleanup.spec`) are listed as Studio-only and still run in the Studio test place.
+**Consequences:** Movement feel regressions (apex height, distances, frame-rate independence) are caught on every commit without opening Studio.
+
+### ADR-015 — Graybox levels generated from code
+**Status:** Accepted (M2)
+**Decision:** The Movement Lab is built by `src/server/Levels/MovementLab.luau` at server start. Exact dimensions (gap widths, step heights, ramp angles) are reviewable in diffs and tied to the movement test plan. Final art levels (M6+) will be authored in Studio and exported as `.rbxm`.

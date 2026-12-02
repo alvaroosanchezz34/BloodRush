@@ -2,7 +2,7 @@
 
 A fast, movement-driven boomer shooter for Roblox. Retro industrial horror, style-ranked combat, a soundtrack that reacts to how well you fight, and enemies you learn to recognise by their voices.
 
-**Status:** Milestone 1 — Foundation (project structure, tooling, configuration, documentation). Not yet playable beyond spawning on a graybox floor.
+**Status:** Milestone 2 — graybox movement prototype (Movement Lab). Milestone 1 verified in Studio.
 
 ## Pillars
 - **Movement and frenzy** — momentum, slide, dash, double jump, wall jump, coyote time; movement is fun before any enemy exists.

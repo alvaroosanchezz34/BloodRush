@@ -1,6 +1,6 @@
 # BLOOD//RUSH — Technical Architecture
 
-Status: **Milestone 1 (Foundation)**. Sections marked *(planned)* describe systems that later milestones build; the contracts are fixed here so each milestone slots in without rework.
+Status: **Milestone 2 (graybox movement) implemented**; M1 verified in Studio. Sections marked *(planned)* describe systems that later milestones build; the contracts are fixed here so each milestone slots in without rework.
 
 ---
 
@@ -39,7 +39,8 @@ BloodRush/
 ├─ wally.toml                    ✅ dev-only dependency: TestEZ
 ├─ selene.toml / testez.yml      ✅ lint config (Roblox + TestEZ globals)
 ├─ stylua.toml / .luaurc         ✅ formatting, strict type mode
-├─ scripts/check.sh              ✅ format + lint + build gate
+├─ scripts/check.sh              ✅ format + lint + build + offline tests gate
+├─ tools/lune/run-tests.luau     ✅ offline TestEZ-compatible runner (Lune) for pure specs
 ├─ .github/workflows/ci.yml      ✅ runs the same gate on every push/PR
 ├─ docs/                         ✅ architecture, risks, roadmap, workflow, testing, decisions, assets
 ├─ assets/                       [M3+] exported .rbxm models, source art/audio manifests
@@ -50,19 +51,20 @@ BloodRush/
 │  │  ├─ Types/Types.luau        ✅ shared type definitions
 │  │  ├─ Remotes/Remotes.luau    ✅ network endpoint registry
 │  │  ├─ Util/                   ✅ Log, Signal, Cleanup, RateLimiter, Loader, Freeze
-│  │  └─ Movement/               [M2] MovementCore (pure simulation step), MovementTypes
+│  │  └─ Movement/MovementCore   ✅ pure movement simulation step (M2)
 │  ├─ server/                    → ServerScriptService.Server
 │  │  ├─ Bootstrap.server.luau   ✅
-│  │  └─ Services/               ✅ folder; services added per milestone:
-│  │       PlayerService [M2], CombatService [M3], EnemyService [M3],
+│  │  ├─ Levels/MovementLab      ✅ code-generated graybox test level (M2)
+│  │  └─ Services/               ✅ LevelService, PlayerService (M2); later:
+│  │       CombatService [M3], EnemyService [M3],
 │  │       ScoreService [M4], EnemyVoiceService [M5], LevelService [M6],
 │  │       WaveService [M7], DataService [M7]
 │  └─ client/                    → StarterPlayer.StarterPlayerScripts.Client
 │     ├─ Bootstrap.client.luau   ✅
-│     └─ Controllers/            ✅ folder; controllers added per milestone:
-│          InputController [M2], MovementController [M2], CameraController [M2],
-│          DebugOverlayController [M2], WeaponController [M3], HUDController [M3],
+│     └─ Controllers/            ✅ InputController, MovementController, CameraController,
+│          DebugOverlayController (M2); later: WeaponController [M3], HUDController [M3],
 │          AudioController [M5] (contains IntensityDirector)
+├─ src/character/Animate        ✅ empty override of Roblox's default Animate script
 └─ tests/                        → ServerScriptService.Tests (test place only)
    ├─ TestRunner.server.luau     ✅
    └─ specs/*.spec.luau          ✅ unit tests
@@ -76,7 +78,10 @@ BloodRush/
 | `ReplicatedStorage.Remotes` | created at runtime by `Remotes.createAll()` | Not in source control. |
 | `ServerScriptService.Server` | `src/server` | Invisible to clients. |
 | `StarterPlayer.StarterPlayerScripts.Client` | `src/client` | Copied into each player's `PlayerScripts`. |
-| `Workspace.Graybox` | project file | Floor + spawn so the place is playable; levels replace it in M2/M6. |
+| `Workspace.Level` | built at runtime by `LevelService` | M2: the Movement Lab. |
+| `StarterPlayer.StarterCharacter` | built at runtime by `PlayerService` | Hovering body from `MovementConfig.Character`. |
+| `StarterCharacterScripts.Animate` | `src/character` | Empty: disables the default animation script. |
+| `Players.CharacterAutoLoads` | project file | `false`: characters spawn only after `ClientReady`. |
 | `Lighting` | project file | `LightingStyle = Realistic` (the old `Technology` property is deprecated), dark ambient, colour grade + bloom. |
 | `SoundService.Master/{Music,SFX,Voice,UI}` | project file | Nested `SoundGroup`s. Every `Sound` gets assigned to one; player volume settings scale the groups. |
 
@@ -118,17 +123,18 @@ Boot sequence (client): wait for `game.Loaded` → validate config (report only)
 
 ## 7. Systems
 
-### 7.1 Movement *(M2)*
+### 7.1 Movement ✅ (M2)
 Split into two layers so the feel can be unit-tested without Roblox physics:
 
-* **`Shared/Movement/MovementCore`** — a pure function `step(state, input, environment, dt) -> state`. Implements ground acceleration/friction, air control with momentum preservation (input cannot accelerate past `Air.MaxControlSpeed` along the wish direction, but existing speed above it is kept), jump with coyote time and input buffering, double jump, slide (entry boost, low friction, slide-jump keeps momentum), dash charges, wall jump. `environment` is a plain table of query results (ground hit + normal, wall hit + normal), so tests can fake any geometry.
-* **`MovementController`** (client) — the Roblox adapter. Each `RunService.PreSimulation` it gathers input from `InputController`, queries the world with `workspace:Blockcast`/`Spherecast` (ground + walls), runs `MovementCore.step`, and writes the resulting velocity to the `HumanoidRootPart` (`AssemblyLinearVelocity`). The default Humanoid locomotion is switched off (`Humanoid.EvaluateStateMachine = false` with an `AlignOrientation` keeping the character upright), so Roblox never overwrites our velocity. If the M2 spike shows problems with this approach, the fallback is Roblox's physics controllers (`ControllerManager` + `GroundController`/`AirController`); see `TECHNICAL_RISKS.md` R1.
-* States: `Grounded`, `Airborne`, `Sliding`, `Dashing` (+ `WallContact` flag). Transitions are data-driven by the config; no animation ever locks input.
-* Frame-rate independence: all integration uses `dt`; friction uses exponential decay `v *= exp(-k·dt)`.
+* **`Shared/Movement/MovementCore`** — `step(state, input, environment, dt)` mutates the state and returns `DisplacementVelocity` (the *average* velocity over the step, which makes arcs frame-rate independent) plus events (`Jump`, `AirJump`, `WallJump`, `Dash`, `SlideStart`, `SlideEnd`, `Land`, `LandHard`). Ground: velocity moves toward the input target at `Acceleration`; speed above `MaxSpeed` bleeds exponentially (`Friction`). Air: input only adds speed along the wish direction up to `MaxControlSpeed`; momentum above it is kept and bled by `Drag`. Jump with coyote time and buffer, double jump (refilled on landing only), slide (entry boost, low friction, steering without speed gain, downhill acceleration up to `MaxSlopeSpeed`, slide-jump keeps momentum), dash charges with exact end-of-dash timing, wall jump (tangential momentum kept, only on surfaces whose normal is horizontal enough), crouch under low ceilings. 31 unit tests, including 30/60/144/240 FPS equivalence.
+* **Character body** — `PlayerService` builds `StarterCharacter`: a `HumanoidRootPart` cube, an `UpperCollider` (disabled while crouched/sliding) and an invisible `Head`, welded, frictionless, with `Humanoid.EvaluateStateMachine = false` so the Humanoid applies no locomotion. The body **hovers** `StepHeight` above the ground, so steps up to that height pass under the collider and never snag.
+* **`MovementController`** (client) — each `RunService.PreSimulation`: adopt collision changes (compares the velocity it wrote last step with what physics produced), build input from `InputController` in camera-yaw space, probe the world (`Spherecast` down for ground, 8 `Raycast`s for walls while airborne, `GetPartBoundsInBox` for standing room), run `MovementCore.step`, write `AssemblyLinearVelocity` (grounded: vertical = hover correction toward the step height). A `VectorForce` cancels `Workspace.Gravity` (MovementCore owns gravity) and a rigid `AlignOrientation` keeps the body upright facing the camera yaw. The default PlayerModule controls are disabled through its API.
+* **Server** — `PlayerService` spawns the character after `ClientReady` (`LoadCharacterAsync`), handles restart and falls (teleport to spawn + `CharacterReset`), and runs the displacement sanity check with a grace period after every server teleport.
 
-### 7.2 Camera & input *(M2)*
-* `CameraController` uses `CameraType = Scriptable`, `MouseBehavior = LockCenter`, mouse delta from `UserInputService:GetMouseDelta()` in a `BindToRenderStep` callback at `Enum.RenderPriority.Camera`. Speed-based FOV, slide/wall tilt, landing dip and weapon recoil are additive offsets with springs; total shake stays subtle (Pillar A: no excessive shake or blur).
-* `InputController` maps `InputConfig.Actions` to action states (pressed this frame / held / released) for keyboard, mouse and gamepad via `ContextActionService`. Gameplay code only ever asks for actions. Shift-lock is disabled in `StarterPlayer` so LeftShift is free for dash.
+### 7.2 Camera & input ✅ (M2)
+* `InputController` maps `InputConfig.Actions`/`MoveKeys` to action states with `UserInputService` (keyboard, mouse buttons, gamepad buttons and both thumbsticks with deadzone and response curve). `ConsumePress` gives exactly one press per physical press; held states are cleared when the window loses focus. Look angles accumulate in a render-step at `RenderPriority.Input`. (`ContextActionService` is unnecessary because the default controls are disabled.)
+* `CameraController` (`RenderPriority.Camera`, `CameraType = Scriptable`, `MouseBehavior = LockCenter`): speed-based FOV, slide roll, roll away from walls in the air, landing dip scaled by impact, smoothed eye height for crouch and step-ups. No head bob and no movement shake.
+* `DebugOverlayController` (F3): telemetry, 3-second speed graph and course timers from Movement Lab gates.
 
 ### 7.3 Weapons & damage *(M3)*
 1. Client presses Fire → `WeaponController` immediately plays muzzle flash, sound, tracer, camera recoil and self-knockback (movement recoil is client-side, so it feels instant).
@@ -178,12 +184,14 @@ Server-side scheduler (it knows AI events). It enforces per-speaker cooldowns, `
 
 ## 8. Network contract
 
-Only `ClientReady` and `ServerNotice` exist in M1. The rest is the planned contract; each is added to `Remotes.luau` by the milestone that implements it.
+Endpoints marked ✅ exist. The rest is the planned contract; each is added to `Remotes.luau` by the milestone that implements it.
 
 | Remote | Kind | Dir | Payload | Limit / validation |
 |---|---|---|---|---|
 | `ClientReady` ✅ | RemoteEvent | C→S | — | once per session |
 | `ServerNotice` ✅ | RemoteEvent | S→C | build info table | — |
+| `RequestRestart` ✅ | RemoteEvent | C→S | — | rate limit 2/s, burst 3 |
+| `CharacterReset` ✅ | RemoteEvent | S→C | reason (`Spawn`, `Restart`, `Fell`, `Correction`) | — |
 | `FireWeapon` | RemoteEvent | C→S | weaponId, origin, direction, shotTime, shotIndex | rate limit + fire interval + origin deviation |
 | `AltFire` | RemoteEvent | C→S | weaponId, origin, direction, shotTime, (charge) | cooldown + ammo |
 | `Reload` / `EquipWeapon` | RemoteEvent | C→S | weaponId | state machine |
@@ -197,7 +205,6 @@ Only `ClientReady` and `ServerNotice` exist in M1. The rest is the planned contr
 | `StyleEvent` | RemoteEvent | S→C | label, points | on event |
 | `MusicContext` | UnreliableRemoteEvent | S→C | awareCount, combatAge, bossPhase | ≤ 4 Hz |
 | `VoiceLine` | RemoteEvent | S→C | enemyId, profile, event, variant | — |
-| `RequestRestart` | RemoteEvent | C→S | — | only when dead / in results |
 | `SaveSettings` | RemoteEvent | C→S | settings table | clamped, rate-limited |
 
 ## 9. Conventions
