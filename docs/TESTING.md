@@ -41,7 +41,7 @@ Rules:
 - Spec files are `*.spec.luau` under `tests/specs`; helpers without the `.spec` suffix are not run.
 - Some specs intentionally raise errors inside handlers (to prove isolation); those error lines in the output are expected.
 
-Current suites: `Signal`, `Cleanup` (Studio only), `RateLimiter`, `Freeze` (+ shipping configs frozen), `Loader`, `ConfigValidator` (shipping config is valid + one broken-config case per rule family), `MovementCore` (31 tests: section 4.1).
+Current suites: `Signal`, `Cleanup` (Studio only), `RateLimiter`, `Freeze` (+ shipping configs frozen), `Loader`, `ConfigValidator` (shipping config is valid + one broken-config case per rule family), `MovementCore` (32 tests: section 4.1).
 
 ## 3. Integration playtests
 

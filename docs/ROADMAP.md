@@ -29,11 +29,22 @@ Criteria 2–5 require Roblox Studio and must be confirmed by a developer on a W
 
 ---
 
-## M2 — Graybox movement prototype 🔶 implemented, awaiting Studio playtest
+## M2 — Graybox movement prototype 🔶 core verified in Studio, station runs and feel pass pending
 
 **Scope:** InputController, MovementCore (pure), MovementController, CameraController, debug overlay, PlayerService (character spawn via `LoadCharacterAsync` after `ClientReady`, fast restart, movement sanity checks), Movement Lab graybox level.
 
-**Status:** all code written; `scripts/check.sh` passes; MovementCore's 31 unit tests pass offline (Lune), including frame-rate independence. Everything that involves Roblox physics, the camera, input devices and replication is **not yet verified** and needs the Studio playtest below. Deferred: the "flow loop" circuit of the Movement Lab (added after the first feel pass, once station tuning is stable).
+**Status:** all code written; `scripts/check.sh` passes; MovementCore's 32 unit tests pass offline (Lune), including frame-rate independence. Deferred: the "flow loop" circuit of the Movement Lab (added after the first feel pass, once station tuning is stable).
+
+**Studio playtest 2026-12-03** (Play solo, driven through the Studio MCP with scripted key input and per-Heartbeat position/velocity sampling):
+- Boot handshake clean; daytime graybox lighting readable (commit `da8b601`).
+- Measured vs config: run speed 22.00 (0 %); jump apex 8.68 vs 8.53 analytic (+1.7 %); dash peak 62, burst distance 8.27 vs 8.68 (−4.7 %, 60 Hz sampling); slide entry ≈ 34, decays to `MinSustainSpeed` in 0.86 s vs 0.87 s expected, then crouch speed 10; exactly one air jump.
+- **Bug found and fixed:** after a dash (or any speed above `Ground.MaxSpeed`) with no move input, the player glided at 22 studs/s for about 1 s because the no-input target was the exponential bleed toward `MaxSpeed`. Braking now targets zero; regression test added; re-verified in Studio (stop 0.17 s after the dash).
+- Server sanity: no corrections during legitimate jumps/dashes/slides; a 200-stud client teleport was corrected in 0.2 s.
+- Test place: 79/79 TestEZ tests passed in Studio.
+- Output noise not caused by our code: `ContentId rbxassetid://203785492 ... Asset type does not match` (also appears in the test place) and `Player:Move called, but player currently has no character` (default PlayerModule before spawn).
+- Frame rate: profiling (MicroProfiler via LibMP) shows our scripts at ≈ 0.1 ms/frame and GPU scene work at ≈ 0.3 ms; ≈ 22–27 ms per frame is spent blocked in `Present`, and an **empty edit-mode scene runs equally slowly** (33 FPS). The low FPS is environmental (another game, a hidden Roblox client and a capture overlay were running) — the "60 FPS with overlay" criterion must be re-measured on a clean machine state.
+
+**Still open:** station runs that need mouse aim (gaps, wall-jump shaft, slide tunnel, ramps, steps), coyote/buffer timing by hand, death/restart timing, 60 FPS on a clean machine, feel checklist (TESTING 4.4) by a human tester.
 
 **Acceptance criteria**
 - Run, jump (coyote + buffer), double jump, slide, slide-jump, dash (3 charges), wall jump all work and chain without input lock.
