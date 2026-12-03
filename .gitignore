@@ -7,6 +7,8 @@
 !assets/**/*.rbxmx
 *.lock.rbxl
 *.lock.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
 
 # Generated tooling files
 sourcemap.json
