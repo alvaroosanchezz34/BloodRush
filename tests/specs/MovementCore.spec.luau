@@ -179,6 +179,15 @@ return function()
 			expect(horizontalSpeed(sim.state.Velocity)).to.equal(0)
 		end)
 
+		it("stops without input after moving above run speed (no glide at MaxSpeed)", function()
+			for _, dt in FRAME_RATES do
+				local sim = groundedSim(dt)
+				sim.state.Velocity = FORWARD * DASH.ExitSpeed
+				sim.run(DASH.ExitSpeed / GROUND.Acceleration + 2 * dt, dt)
+				expect(horizontalSpeed(sim.state.Velocity)).to.equal(0)
+			end
+		end)
+
 		it("bleeds momentum above run speed gradually instead of cutting it", function()
 			local dt = 1 / 60
 			local sim = groundedSim(dt)

@@ -373,7 +373,9 @@ function MovementCore.step(
 		if speed > maxSpeed + EPSILON then
 			-- Momentum above the run speed bleeds off exponentially.
 			local allowed = maxSpeed + (speed - maxSpeed) * math.exp(-groundCfg.Friction * dt)
-			local target = if hasInput then wishDir * allowed else horizontal * (allowed / speed)
+			-- Without input the player brakes toward zero; the exponential bleed only caps it.
+			-- (Targeting `allowed` here would approach MaxSpeed asymptotically and glide at it.)
+			local target = if hasInput then wishDir * allowed else Vector3.zero
 			horizontal = moveTowards(horizontal, target, groundCfg.Acceleration * dt)
 			if horizontal.Magnitude > allowed then
 				horizontal = withMagnitude(horizontal, allowed)
