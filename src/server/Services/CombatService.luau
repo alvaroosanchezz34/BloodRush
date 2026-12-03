@@ -27,6 +27,7 @@ local Types = require(Shared.Types.Types)
 local Remotes = require(Shared.Remotes.Remotes)
 local RateLimiter = require(Shared.Util.RateLimiter)
 local Log = require(Shared.Util.Log)
+local Signal = require(Shared.Util.Signal)
 
 local EnemyService = require(script.Parent.EnemyService)
 local PlayerService = require(script.Parent.PlayerService)
@@ -67,6 +68,9 @@ type Projectile = {
 
 local CombatService = {
 	Priority = 40,
+	-- Style hooks for ScoreService: (player, eventName) and (player, healthLost).
+	StyleEvent = Signal.new(),
+	PlayerDamaged = Signal.new(),
 }
 
 local states: { [Player]: PlayerCombat } = {}
@@ -172,6 +176,7 @@ function CombatService.DamagePlayer(_self, player: Player, amount: number): numb
 	state.LastHitAt = now
 	local taken = math.min(state.Health, amount)
 	state.Health -= taken
+	CombatService.PlayerDamaged:Fire(player, taken)
 	if state.Health <= 0 then
 		killPlayer(player, state)
 	else
@@ -196,16 +201,39 @@ local function hitEnemy(
 	if config == nil then
 		return 0, false, 0
 	end
-	local dealt, killed = EnemyService:ApplyDamage(enemy, amount, isWeakpoint)
+	local enemyPosition = if enemy.PrimaryPart then enemy.PrimaryPart.Position else nil
+	local dealt, killed, staggered = EnemyService:ApplyDamage(enemy, amount, isWeakpoint)
 	local root = getRoot(player)
 	local healed = 0
-	if root and dealt > 0 and enemy.PrimaryPart then
-		local distance = (enemy.PrimaryPart.Position - root.Position).Magnitude
+	if root and dealt > 0 and enemyPosition then
+		local distance = (enemyPosition - root.Position).Magnitude
 		local amountToHeal = dealt * CombatRules.bloodHealFraction(distance, BLOOD) * config.BloodMultiplier
 		if killed and distance <= BLOOD.CloseRange then
 			amountToHeal += BLOOD.CloseKillBonusHeal
 		end
 		healed = heal(state, amountToHeal)
+
+		-- Style events describing how the hit/kill happened.
+		if staggered then
+			CombatService.StyleEvent:Fire(player, "Interrupt")
+		end
+		if killed then
+			CombatService.StyleEvent:Fire(player, "Kill")
+			if isWeakpoint then
+				CombatService.StyleEvent:Fire(player, "WeakpointKill")
+			end
+			if distance <= BLOOD.CloseRange then
+				CombatService.StyleEvent:Fire(player, "CloseRangeKill")
+			end
+			if os.clock() - state.EquippedAt <= 1 and state.EquippedAt > 0 then
+				CombatService.StyleEvent:Fire(player, "WeaponSwapKill")
+			end
+			local params = RaycastParams.new()
+			params.FilterDescendantsInstances = { player.Character :: Instance }
+			if workspace:Raycast(root.Position, Vector3.new(0, -6, 0), params) == nil then
+				CombatService.StyleEvent:Fire(player, "AerialKill")
+			end
+		end
 	end
 	return dealt, killed, healed
 end
@@ -222,6 +250,14 @@ local function castParams(player: Player): RaycastParams
 end
 
 type Result = { Hits: number, Weakpoints: number, Kills: number, Heal: number, Damage: number }
+
+-- Sends HitConfirm and awards one MultiKill per extra kill from the same action.
+local function confirm(player: Player, result: Result)
+	for _ = 2, result.Kills do
+		CombatService.StyleEvent:Fire(player, "MultiKill")
+	end
+	Remotes.event("HitConfirm"):FireClient(player, result)
+end
 
 local function fireHitscan(
 	player: Player,
@@ -308,7 +344,7 @@ local function explode(owner: Player, position: Vector3, radiusMultiplier: numbe
 	end
 	Remotes.event("ProjectileEvent"):FireAllClients("Detonate", position, radius)
 	if state then
-		Remotes.event("HitConfirm"):FireClient(owner, result)
+		confirm(owner, result)
 		sendState(owner, state)
 	end
 end
@@ -433,7 +469,7 @@ local function onFire(player: Player, ...: any)
 			:FireAllClients("Spawn", request.Origin, request.Direction * projectileCfg.Speed, player.UserId)
 	else
 		local result = fireHitscan(player, state, cfg, request)
-		Remotes.event("HitConfirm"):FireClient(player, result)
+		confirm(player, result)
 	end
 	if ammo.Magazine <= 0 then
 		startReload(player, state)
@@ -499,6 +535,7 @@ local function faultLine(player: Player, state: PlayerCombat, request: CombatRul
 			and CombatRules.distanceToRay(request.Origin, request.Direction, length, shell.Position) <= 2.5
 		then
 			table.remove(projectiles, index)
+			CombatService.StyleEvent:Fire(player, "ShellPierce")
 			explode(player, shell.Position, projectileCfg.AirborneRadiusMultiplier)
 		end
 	end
@@ -553,6 +590,7 @@ local function deadMansSwitch(player: Player)
 	end
 	if newest and newestIndex then
 		table.remove(projectiles, newestIndex)
+		CombatService.StyleEvent:Fire(player, "AirborneDetonation")
 		explode(player, newest.Position, projectileCfg.AirborneRadiusMultiplier)
 	end
 end
@@ -603,9 +641,9 @@ local function onAltFire(player: Player, ...: any)
 	state.Reloading = false
 	state.ReloadToken += 1
 	if id == "Rift6" then
-		Remotes.event("HitConfirm"):FireClient(player, faultLine(player, state, request))
+		confirm(player, faultLine(player, state, request))
 	elseif id == "Breach12" then
-		Remotes.event("HitConfirm"):FireClient(player, breachWave(player, state, request))
+		confirm(player, breachWave(player, state, request))
 	else
 		deadMansSwitch(player)
 	end
@@ -637,6 +675,7 @@ local function onParry(player: Player, facing: any)
 	local parried = EnemyService:TryParry(player, root.Position, facing.Unit, player:GetNetworkPing())
 	if parried then
 		local healed = heal(state, parry.HealOnParry)
+		CombatService.StyleEvent:Fire(player, "Parry")
 		-- A successful parry also grants a short immunity so the interrupted hit cannot land.
 		state.LastHitAt = now
 		Remotes.event("ParryResult"):FireClient(player, true, healed)

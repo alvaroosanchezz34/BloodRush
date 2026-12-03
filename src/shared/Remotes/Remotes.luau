@@ -92,6 +92,21 @@ local DEFINITIONS: { [string]: Definition } = {
 		Direction = "ServerToClient",
 		Description = "Server projectile lifecycle for visuals. Args: 'Spawn', origin, velocity, ownerUserId | 'Detonate', position.",
 	},
+	EnemyFeedback = {
+		Kind = "UnreliableRemoteEvent",
+		Direction = "ServerToClient",
+		Description = "Presentation-only enemy hit/death notice. Args: 'Hit' | 'Death', model, position, amount.",
+	},
+	StyleUpdate = {
+		Kind = "UnreliableRemoteEvent",
+		Direction = "ServerToClient",
+		Description = "Style meter snapshot (<= 10 Hz, latest wins). Args: meter, rankIndex, score.",
+	},
+	StyleEvent = {
+		Kind = "RemoteEvent",
+		Direction = "ServerToClient",
+		Description = "A style action was awarded. Args: label, points.",
+	},
 	PlayerState = {
 		Kind = "RemoteEvent",
 		Direction = "ServerToClient",

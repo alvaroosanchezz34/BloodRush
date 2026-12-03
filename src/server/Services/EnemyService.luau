@@ -18,7 +18,7 @@
 	CombatService (which owns player health) applies the damage.
 
 	  EnemyService:GetEnemyFromPart(part) -> Model?
-	  EnemyService:ApplyDamage(model, amount, isWeakpoint) -> (dealt, killed)
+	  EnemyService:ApplyDamage(model, amount, isWeakpoint) -> (dealt, killed, interruptedAttack)
 	  EnemyService:GetConfig(model) -> Types.EnemyConfig?
 	  EnemyService:Spawn(archetype, groundPosition) -> Model
 	  EnemyService.Died       Signal(model, archetype, position)
@@ -38,6 +38,7 @@ local Signal = require(Shared.Util.Signal)
 local CombatRules = require(Shared.Combat.CombatRules)
 local CombatConfig = require(Shared.Config.CombatConfig)
 local Log = require(Shared.Util.Log)
+local Remotes = require(Shared.Remotes.Remotes)
 
 local PlayerService = require(script.Parent.PlayerService)
 
@@ -50,7 +51,7 @@ local TRAINING_RESPAWN_DELAY = 4
 local MELEE_CONE_DOT = math.cos(math.rad(70))
 local LUNGE_HIT_RADIUS = 4
 -- Chasers stop this far from the player (centre to centre); a lunge stops on contact.
-local STOP_DISTANCE = 4.5
+local STOP_DISTANCE = 5.5
 local STAGGER_TIME = 0.7
 local ENEMY_GROUP = "Enemies"
 local PLAYER_GROUP = "Players"
@@ -245,16 +246,19 @@ local function setState(brain: Brain, newState: AIState)
 	end
 end
 
-function EnemyService.ApplyDamage(_self, model: Model, amount: number, isWeakpoint: boolean): (number, boolean)
+function EnemyService.ApplyDamage(_self, model: Model, amount: number, isWeakpoint: boolean): (number, boolean, boolean)
 	local brain = brains[model]
 	local health = model:GetAttribute("Health")
 	if brain == nil or type(health) ~= "number" or health <= 0 or amount <= 0 then
-		return 0, false
+		return 0, false, false
 	end
 	local config = brain.Config
 	local dealt = math.min(health, amount * (if isWeakpoint then 1 else config.ArmorMultiplier))
 	health -= dealt
 	model:SetAttribute("Health", health)
+	if health > 0 then
+		Remotes.unreliableEvent("EnemyFeedback"):FireAllClients("Hit", model, brain.Root.Position, dealt)
+	end
 
 	if health > 0 then
 		-- Stagger: enough damage inside the window interrupts whatever it was doing.
@@ -269,19 +273,22 @@ function EnemyService.ApplyDamage(_self, model: Model, amount: number, isWeakpoi
 				recent += entry.Amount
 			end
 		end
+		local interrupted = false
 		if config.StaggerDamage > 0 and recent >= config.StaggerDamage and brain.State ~= "Staggered" then
+			interrupted = brain.State == "Windup" or brain.State == "Active"
 			table.clear(brain.RecentDamage)
 			setState(brain, "Staggered")
 		end
-		return dealt, false
+		return dealt, false, interrupted
 	end
 
 	local position = brain.Root.Position
 	brains[model] = nil
 	CollectionService:RemoveTag(model, ENEMY_TAG)
 	EnemyService.Died:Fire(model, config.Archetype, position)
+	Remotes.unreliableEvent("EnemyFeedback"):FireAllClients("Death", model, position, dealt)
 	model:Destroy()
-	return dealt, true
+	return dealt, true, false
 end
 
 -- AI -------------------------------------------------------------------------------------
