@@ -2,28 +2,24 @@
 	"name": "BloodRush",
 	"tree": {
 		"$className": "DataModel",
-
 		"ReplicatedStorage": {
 			"$className": "ReplicatedStorage",
 			"Shared": {
 				"$path": "src/shared"
 			}
 		},
-
 		"Players": {
 			"$className": "Players",
 			"$properties": {
 				"CharacterAutoLoads": false
 			}
 		},
-
 		"ServerScriptService": {
 			"$className": "ServerScriptService",
 			"Server": {
 				"$path": "src/server"
 			}
 		},
-
 		"StarterPlayer": {
 			"$className": "StarterPlayer",
 			"$properties": {
@@ -43,37 +39,52 @@
 				}
 			}
 		},
-
 		"Workspace": {
 			"$className": "Workspace",
 			"$properties": {
 				"StreamingEnabled": false
 			}
 		},
-
 		"Lighting": {
 			"$className": "Lighting",
 			"$properties": {
 				"LightingStyle": "Realistic",
 				"PrioritizeLightingQuality": false,
-				"Brightness": 1.5,
-				"ClockTime": 0,
-				"Ambient": [0.34, 0.31, 0.3],
-				"OutdoorAmbient": [0.36, 0.32, 0.31],
+				"ClockTime": 15,
+				"GeographicLatitude": 30,
+				"Brightness": 2.2,
+				"Ambient": [
+					0.42,
+					0.4,
+					0.39
+				],
+				"OutdoorAmbient": [
+					0.5,
+					0.47,
+					0.46
+				],
 				"GlobalShadows": true,
-				"EnvironmentDiffuseScale": 0.2,
-				"EnvironmentSpecularScale": 0.4,
-				"FogColor": [0.08, 0.04, 0.04],
-				"FogStart": 40,
-				"FogEnd": 600
+				"EnvironmentDiffuseScale": 1,
+				"EnvironmentSpecularScale": 0.5,
+				"FogColor": [
+					0.36,
+					0.3,
+					0.29
+				],
+				"FogStart": 150,
+				"FogEnd": 1500
 			},
 			"Grade": {
 				"$className": "ColorCorrectionEffect",
 				"$properties": {
-					"Contrast": 0.18,
-					"Saturation": -0.3,
-					"Brightness": -0.02,
-					"TintColor": [1, 0.93, 0.9]
+					"Contrast": 0.1,
+					"Saturation": -0.25,
+					"Brightness": 0,
+					"TintColor": [
+						1,
+						0.96,
+						0.94
+					]
 				}
 			},
 			"Bloom": {
@@ -85,16 +96,37 @@
 				}
 			}
 		},
-
 		"SoundService": {
 			"$className": "SoundService",
 			"Master": {
 				"$className": "SoundGroup",
-				"$properties": { "Volume": 1 },
-				"Music": { "$className": "SoundGroup", "$properties": { "Volume": 0.7 } },
-				"SFX": { "$className": "SoundGroup", "$properties": { "Volume": 0.9 } },
-				"Voice": { "$className": "SoundGroup", "$properties": { "Volume": 1 } },
-				"UI": { "$className": "SoundGroup", "$properties": { "Volume": 0.8 } }
+				"$properties": {
+					"Volume": 1
+				},
+				"Music": {
+					"$className": "SoundGroup",
+					"$properties": {
+						"Volume": 0.7
+					}
+				},
+				"SFX": {
+					"$className": "SoundGroup",
+					"$properties": {
+						"Volume": 0.9
+					}
+				},
+				"Voice": {
+					"$className": "SoundGroup",
+					"$properties": {
+						"Volume": 1
+					}
+				},
+				"UI": {
+					"$className": "SoundGroup",
+					"$properties": {
+						"Volume": 0.8
+					}
+				}
 			}
 		}
 	}
