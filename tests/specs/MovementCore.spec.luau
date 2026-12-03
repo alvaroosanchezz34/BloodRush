@@ -467,6 +467,34 @@ return function()
 		end)
 	end)
 
+	describe("impulses", function()
+		it("an upward impulse lifts a grounded body and is not cancelled by the hover", function()
+			local dt = 1 / 60
+			local sim = groundedSim(dt)
+			MovementCore.applyImpulse(sim.state, Vector3.new(0, 40, 10))
+			expect(sim.state.Grounded).to.equal(false)
+			sim.step(makeInput(), dt)
+			expect(sim.position.Y > 0).to.equal(true)
+			expect(sim.state.Mode).to.equal("Airborne")
+			-- Apex follows the normal ballistic arc of the impulse.
+			local apex = 0
+			sim.run(1, dt, function(s)
+				apex = math.max(apex, s.position.Y)
+				return makeInput()
+			end)
+			expectWithin(apex, 40 ^ 2 / (2 * AIR.Gravity), 0.05)
+		end)
+
+		it("a horizontal impulse on the ground keeps the body grounded", function()
+			local dt = 1 / 60
+			local sim = groundedSim(dt)
+			MovementCore.applyImpulse(sim.state, Vector3.new(-26, 0, 0))
+			sim.step(makeInput(), dt)
+			expect(sim.state.Grounded).to.equal(true)
+			expect(horizontalSpeed(sim.state.Velocity) > 20).to.equal(true)
+		end)
+	end)
+
 	describe("wall jump", function()
 		local function wallEnv(normal)
 			return { Ground = nil, WallNormal = normal, CanStand = true }

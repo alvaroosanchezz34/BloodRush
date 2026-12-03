@@ -51,6 +51,37 @@ local DEFINITIONS: { [string]: Definition } = {
 		Direction = "ServerToClient",
 		Description = "Server moved the character (spawn, restart, fall, correction); client resets movement state. Arg: reason string.",
 	},
+	-- Milestone 3: weapons and damage.
+	FireWeapon = {
+		Kind = "RemoteEvent",
+		Direction = "ClientToServer",
+		Description = "Fire pressed. Args: weaponId, origin, direction, shotTime, shotIndex. Server re-casts and derives spread.",
+	},
+	EquipWeapon = {
+		Kind = "RemoteEvent",
+		Direction = "ClientToServer",
+		Description = "Player selected a weapon. Arg: weaponId.",
+	},
+	ReloadWeapon = {
+		Kind = "RemoteEvent",
+		Direction = "ClientToServer",
+		Description = "Reload pressed for the equipped weapon. No args.",
+	},
+	HitConfirm = {
+		Kind = "RemoteEvent",
+		Direction = "ServerToClient",
+		Description = "Server-confirmed result of a shot. Arg: { Hits, Weakpoints, Kills, Heal }.",
+	},
+	ProjectileEvent = {
+		Kind = "RemoteEvent",
+		Direction = "ServerToClient",
+		Description = "Server projectile lifecycle for visuals. Args: 'Spawn', origin, velocity, ownerUserId | 'Detonate', position.",
+	},
+	PlayerState = {
+		Kind = "RemoteEvent",
+		Direction = "ServerToClient",
+		Description = "Authoritative player combat state. Arg: { Health, MaxHealth, Equipped, Ammo = { [id] = { Magazine, Reserve } }, Seed, Dead }.",
+	},
 }
 
 local Remotes = {}

@@ -305,4 +305,9 @@ function MovementController.GetWallNormal(_self): Vector3?
 	return wallNormal
 end
 
+-- Weapon recoil / explosion knockback, applied on the next simulation step.
+function MovementController.AddVelocity(_self, impulse: Vector3)
+	MovementCore.applyImpulse(state, impulse)
+end
+
 return MovementController

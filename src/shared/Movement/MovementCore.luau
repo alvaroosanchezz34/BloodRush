@@ -426,6 +426,21 @@ function MovementCore.step(
 end
 
 -- Clears velocity and refills resources (spawn, restart, server correction).
+-- External velocity change (weapon recoil, explosions). An upward impulse lifts the
+-- body off the ground the same way a jump does, so the hover cannot cancel it.
+function MovementCore.applyImpulse(state: State, impulse: Vector3)
+	state.Velocity += impulse
+	if impulse.Y > LAND_MAX_UP_SPEED and state.Velocity.Y > LAND_MAX_UP_SPEED then
+		state.Grounded = false
+		state.SnapSuppress = JUMP_SNAP_SUPPRESS
+		state.CoyoteAvailable = false
+		if state.Mode == "Grounded" or state.Mode == "Sliding" then
+			state.Mode = "Airborne"
+			state.Crouched = false
+		end
+	end
+end
+
 function MovementCore.reset(state: State, config: Config?)
 	local fresh = MovementCore.newState(config)
 	for key, value in fresh :: any do

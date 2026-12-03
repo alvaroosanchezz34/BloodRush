@@ -24,6 +24,7 @@ local MovementConfig = require(Shared.Config.MovementConfig)
 local Remotes = require(Shared.Remotes.Remotes)
 local RateLimiter = require(Shared.Util.RateLimiter)
 local Log = require(Shared.Util.Log)
+local Signal = require(Shared.Util.Signal)
 
 local LevelService = require(script.Parent.LevelService)
 
@@ -41,6 +42,8 @@ type Tracked = {
 
 local PlayerService = {
 	Priority = 20,
+	-- Fired after every server teleport to the spawn (spawn, restart, fall, death). Args: player, reason.
+	Respawned = Signal.new(),
 }
 
 local tracked: { [Player]: Tracked } = {}
@@ -129,6 +132,7 @@ local function placeAtSpawn(player: Player, reason: string)
 		Grace = VALIDATION.GraceAfterTeleport,
 	}
 	Remotes.event("CharacterReset"):FireClient(player, reason)
+	PlayerService.Respawned:Fire(player, reason)
 end
 
 local function spawnCharacter(player: Player)
@@ -232,6 +236,11 @@ function PlayerService.Init(_self)
 		spawned[player] = nil
 		restartLimiter:Forget(player)
 	end)
+end
+
+-- Puts the player back at the spawn (used by CombatService after a death).
+function PlayerService.Respawn(_self, player: Player, reason: string)
+	respawn(player, reason)
 end
 
 function PlayerService.Start(_self)
