@@ -53,6 +53,8 @@ export type PlayerCombat = {
 	Seed: number,
 	HealBudget: CombatRules.HealBudget,
 	LastHitAt: number,
+	LastAlt: { [Types.WeaponId]: number },
+	ParryLockUntil: number,
 }
 
 type Projectile = {
@@ -60,6 +62,7 @@ type Projectile = {
 	Position: Vector3,
 	Velocity: Vector3,
 	Age: number,
+	Id: number,
 }
 
 local CombatService = {
@@ -68,6 +71,11 @@ local CombatService = {
 
 local states: { [Player]: PlayerCombat } = {}
 local projectiles: { Projectile } = {}
+local shellCounter = 0
+local function nextShellId(): number
+	shellCounter += 1
+	return shellCounter
+end
 local fireLimiter = RateLimiter.new(VALIDATION.CombatRequestsPerSecond, VALIDATION.CombatRequestBurst)
 local actionLimiter = RateLimiter.new(10, 6)
 local random = Random.new()
@@ -91,6 +99,8 @@ local function newState(): PlayerCombat
 		Seed = random:NextInteger(1, 2 ^ 30),
 		HealBudget = CombatRules.newHealBudget(BLOOD.MaxHealPerSecond),
 		LastHitAt = -math.huge,
+		LastAlt = {},
+		ParryLockUntil = 0,
 	}
 end
 
@@ -258,21 +268,21 @@ local function fireHitscan(
 	return result
 end
 
-local function explode(owner: Player, position: Vector3)
+local function explode(owner: Player, position: Vector3, radiusMultiplier: number?)
 	local cfg = WeaponConfig.Gravemaker
 	local projectile = cfg.Projectile :: Types.ProjectileConfig
+	local radius = projectile.SplashRadius * (radiusMultiplier or 1)
 	local state = states[owner]
 	local result: Result = { Hits = 0, Weakpoints = 0, Kills = 0, Heal = 0, Damage = 0 }
 	if state then
 		local seen: { [Model]: boolean } = {}
 		local overlap = OverlapParams.new()
-		for _, part in workspace:GetPartBoundsInRadius(position, projectile.SplashRadius, overlap) do
+		for _, part in workspace:GetPartBoundsInRadius(position, radius, overlap) do
 			local enemy = EnemyService:GetEnemyFromPart(part)
 			if enemy and not seen[enemy] and enemy.PrimaryPart then
 				seen[enemy] = true
 				local distance = (enemy.PrimaryPart.Position - position).Magnitude
-				local multiplier =
-					CombatRules.splashMultiplier(distance, projectile.SplashRadius, projectile.SplashMinMultiplier)
+				local multiplier = CombatRules.splashMultiplier(distance, radius, projectile.SplashMinMultiplier)
 				local damage = projectile.SplashDamage * math.max(multiplier, projectile.SplashMinMultiplier)
 				local dealt, killed, healed = hitEnemy(owner, state, enemy, damage, false)
 				result.Hits += 1
@@ -287,8 +297,7 @@ local function explode(owner: Player, position: Vector3)
 		local root = getRoot(owner)
 		if root then
 			local distance = (root.Position - position).Magnitude
-			local multiplier =
-				CombatRules.splashMultiplier(distance, projectile.SplashRadius, projectile.SplashMinMultiplier)
+			local multiplier = CombatRules.splashMultiplier(distance, radius, projectile.SplashMinMultiplier)
 			if multiplier > 0 then
 				CombatService:DamagePlayer(
 					owner,
@@ -297,7 +306,7 @@ local function explode(owner: Player, position: Vector3)
 			end
 		end
 	end
-	Remotes.event("ProjectileEvent"):FireAllClients("Detonate", position)
+	Remotes.event("ProjectileEvent"):FireAllClients("Detonate", position, radius)
 	if state then
 		Remotes.event("HitConfirm"):FireClient(owner, result)
 		sendState(owner, state)
@@ -418,6 +427,7 @@ local function onFire(player: Player, ...: any)
 			Position = request.Origin,
 			Velocity = request.Direction * projectileCfg.Speed,
 			Age = 0,
+			Id = nextShellId(),
 		})
 		Remotes.event("ProjectileEvent")
 			:FireAllClients("Spawn", request.Origin, request.Direction * projectileCfg.Speed, player.UserId)
@@ -429,6 +439,212 @@ local function onFire(player: Player, ...: any)
 		startReload(player, state)
 	end
 	sendState(player, state)
+end
+
+-- Alt fire -----------------------------------------------------------------------
+
+-- RIFT-6 "Fault Line": charged piercing round. Detonates own shells it passes near.
+local function faultLine(player: Player, state: PlayerCombat, request: CombatRules.FireRequest): Result
+	local cfg = WeaponConfig.Rift6
+	local params = cfg.AltFire.Params
+	local result: Result = { Hits = 0, Weakpoints = 0, Kills = 0, Heal = 0, Damage = 0 }
+	local rayParams = castParams(player)
+	local exclude = rayParams.FilterDescendantsInstances
+	local origin = request.Origin
+	local remaining = cfg.Range
+	local damage = params.Damage
+	local pierced = 0
+	local hitEnemies: { [Model]: boolean } = {}
+	local endPoint = origin + request.Direction * cfg.Range
+	while remaining > 0 and pierced < params.MaxPierce do
+		rayParams.FilterDescendantsInstances = exclude
+		local hit = workspace:Raycast(origin, request.Direction * remaining, rayParams)
+		if hit == nil then
+			break
+		end
+		local enemy = EnemyService:GetEnemyFromPart(hit.Instance)
+		if enemy == nil then
+			endPoint = hit.Position
+			break
+		end
+		if not hitEnemies[enemy] then
+			hitEnemies[enemy] = true
+			local weakpoint = hit.Instance:HasTag("Weakpoint")
+			local dealt, killed, healed =
+				hitEnemy(player, state, enemy, damage * (if weakpoint then cfg.WeakpointMultiplier else 1), weakpoint)
+			result.Hits += 1
+			result.Damage += dealt
+			result.Heal += healed
+			if weakpoint then
+				result.Weakpoints += 1
+			end
+			if killed then
+				result.Kills += 1
+			end
+			pierced += 1
+			damage *= params.PierceDamageFalloff
+		end
+		-- Continue past this enemy.
+		table.insert(exclude, enemy)
+		remaining -= (hit.Position - origin).Magnitude
+		origin = hit.Position
+	end
+	-- Shells crossed by the round explode with the airborne bonus.
+	local length = (endPoint - request.Origin).Magnitude
+	local projectileCfg = WeaponConfig.Gravemaker.Projectile :: Types.ProjectileConfig
+	for index = #projectiles, 1, -1 do
+		local shell = projectiles[index]
+		if
+			shell.Owner == player
+			and CombatRules.distanceToRay(request.Origin, request.Direction, length, shell.Position) <= 2.5
+		then
+			table.remove(projectiles, index)
+			explode(player, shell.Position, projectileCfg.AirborneRadiusMultiplier)
+		end
+	end
+	return result
+end
+
+-- BREACH-12 "Breach Wave": point-blank cone; launches enemies away (player launch is client-side).
+local function breachWave(player: Player, state: PlayerCombat, request: CombatRules.FireRequest): Result
+	local params = WeaponConfig.Breach12.AltFire.Params
+	local result: Result = { Hits = 0, Weakpoints = 0, Kills = 0, Heal = 0, Damage = 0 }
+	for _, part in workspace:GetPartBoundsInRadius(request.Origin, params.Range + 3, OverlapParams.new()) do
+		local enemy = EnemyService:GetEnemyFromPart(part)
+		local root = if enemy then enemy.PrimaryPart else nil
+		if enemy and root and not (result :: any)[enemy] then
+			(result :: any)[enemy] = true
+			if
+				CombatRules.inFrontCone(
+					request.Origin,
+					request.Direction,
+					root.Position,
+					params.Range + 1.5,
+					params.ConeDegrees
+				)
+			then
+				local dealt, killed, healed = hitEnemy(player, state, enemy, params.Damage, false)
+				result.Hits += 1
+				result.Damage += dealt
+				result.Heal += healed
+				if killed then
+					result.Kills += 1
+				else
+					local push = Vector3.new(request.Direction.X, 0, request.Direction.Z)
+					push = if push.Magnitude > 0.01 then push.Unit else Vector3.zero
+					EnemyService:Knockback(enemy, push * params.EnemyKnockback + Vector3.new(0, 18, 0))
+				end
+			end
+		end
+	end
+	-- Drop the bookkeeping keys before the result goes over the network.
+	return { Hits = result.Hits, Weakpoints = 0, Kills = result.Kills, Heal = result.Heal, Damage = result.Damage }
+end
+
+-- GRAVEMAKER "Dead Man's Switch": detonate the newest shell in flight, wider blast.
+local function deadMansSwitch(player: Player)
+	local params = WeaponConfig.Gravemaker.AltFire.Params
+	local projectileCfg = WeaponConfig.Gravemaker.Projectile :: Types.ProjectileConfig
+	local newest, newestIndex = nil, nil
+	for index, shell in projectiles do
+		if shell.Owner == player and shell.Age >= params.MinFlightTime and (newest == nil or shell.Id > newest.Id) then
+			newest, newestIndex = shell, index
+		end
+	end
+	if newest and newestIndex then
+		table.remove(projectiles, newestIndex)
+		explode(player, newest.Position, projectileCfg.AirborneRadiusMultiplier)
+	end
+end
+
+local function onAltFire(player: Player, ...: any)
+	if not fireLimiter:Allow(player) then
+		return
+	end
+	local state = states[player]
+	if state == nil or state.Dead then
+		return
+	end
+	local request = CombatRules.parseFire(...)
+	if request == nil or request.WeaponId ~= state.Equipped then
+		return
+	end
+	local id = request.WeaponId
+	local cfg = WeaponConfig[id]
+	local alt = cfg.AltFire
+	local now = os.clock()
+	if now - state.EquippedAt < cfg.EquipTime * VALIDATION.FireIntervalTolerance then
+		return
+	end
+	if now - (state.LastAlt[id] or -math.huge) < alt.Cooldown * VALIDATION.FireIntervalTolerance then
+		return
+	end
+	local ammo = state.Ammo[id]
+	if ammo.Magazine < alt.AmmoCost or (state.Reloading and cfg.Ammo.ReloadMode ~= "PerRound") then
+		return
+	end
+	-- The charge cannot be shorter than ChargeTime since the last primary shot.
+	local charge = alt.Params.ChargeTime
+	if
+		charge
+		and now - (state.LastShot[id] or -math.huge)
+			< (charge + cfg.FireInterval) * VALIDATION.FireIntervalTolerance
+	then
+		return
+	end
+	local head = getHead(player)
+	if head == nil or not CombatRules.originOk(request.Origin, head.Position, VALIDATION.MaxShotOriginDeviation) then
+		return
+	end
+
+	state.LastAlt[id] = now
+	state.LastShot[id] = now
+	ammo.Magazine -= alt.AmmoCost
+	state.Reloading = false
+	state.ReloadToken += 1
+	if id == "Rift6" then
+		Remotes.event("HitConfirm"):FireClient(player, faultLine(player, state, request))
+	elseif id == "Breach12" then
+		Remotes.event("HitConfirm"):FireClient(player, breachWave(player, state, request))
+	else
+		deadMansSwitch(player)
+	end
+	if ammo.Magazine <= 0 then
+		startReload(player, state)
+	end
+	sendState(player, state)
+end
+
+-- Parry ----------------------------------------------------------------------------
+
+local function onParry(player: Player, facing: any)
+	if not actionLimiter:Allow(player) then
+		return
+	end
+	local state = states[player]
+	local parry = CombatConfig.Parry
+	if state == nil or state.Dead or not CombatRules.isFiniteVector(facing) or facing.Magnitude < 0.5 then
+		return
+	end
+	local now = os.clock()
+	if now < state.ParryLockUntil then
+		return
+	end
+	local root = getRoot(player)
+	if root == nil then
+		return
+	end
+	local parried = EnemyService:TryParry(player, root.Position, facing.Unit, player:GetNetworkPing())
+	if parried then
+		local healed = heal(state, parry.HealOnParry)
+		-- A successful parry also grants a short immunity so the interrupted hit cannot land.
+		state.LastHitAt = now
+		Remotes.event("ParryResult"):FireClient(player, true, healed)
+		sendState(player, state)
+	else
+		state.ParryLockUntil = now + parry.WhiffCooldown
+		Remotes.event("ParryResult"):FireClient(player, false, 0)
+	end
 end
 
 local function onEquip(player: Player, weaponId: any)
@@ -467,6 +683,8 @@ function CombatService.Init(_self)
 	Remotes.event("FireWeapon").OnServerEvent:Connect(onFire)
 	Remotes.event("EquipWeapon").OnServerEvent:Connect(onEquip)
 	Remotes.event("ReloadWeapon").OnServerEvent:Connect(onReload)
+	Remotes.event("AltFire").OnServerEvent:Connect(onAltFire)
+	Remotes.event("Parry").OnServerEvent:Connect(onParry)
 	EnemyService.AttackHit:Connect(function(player: Player, damage: number)
 		CombatService:DamagePlayer(player, damage)
 	end)

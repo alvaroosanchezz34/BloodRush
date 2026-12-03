@@ -192,15 +192,15 @@ Endpoints marked ✅ exist. The rest is the planned contract; each is added to `
 | `ServerNotice` ✅ | RemoteEvent | S→C | build info table | — |
 | `RequestRestart` ✅ | RemoteEvent | C→S | — | rate limit 2/s, burst 3 |
 | `CharacterReset` ✅ | RemoteEvent | S→C | reason (`Spawn`, `Restart`, `Fell`, `Correction`) | — |
-| `FireWeapon` | RemoteEvent | C→S | weaponId, origin, direction, shotTime, shotIndex | rate limit + fire interval + origin deviation |
-| `AltFire` | RemoteEvent | C→S | weaponId, origin, direction, shotTime, (charge) | cooldown + ammo |
-| `Reload` / `EquipWeapon` | RemoteEvent | C→S | weaponId | state machine |
-| `Parry` | RemoteEvent | C→S | clientTime | whiff cooldown |
-| `HitConfirm` | RemoteEvent | S→C | hits, kills, heal | — |
-| `ProjectileSpawned` / `ProjectileDetonated` | RemoteEvent | S→C | id, origin, velocity, serverTime / position | — |
+| `FireWeapon` ✅ | RemoteEvent | C→S | weaponId, origin, direction, shotTime, shotIndex | rate limit + equip time + fire interval + ammo + increasing shot index + origin deviation |
+| `AltFire` ✅ | RemoteEvent | C→S | weaponId, origin, direction, shotTime, shotIndex | cooldown + ammo + charge time since last shot |
+| `ReloadWeapon` / `EquipWeapon` ✅ | RemoteEvent | C→S | — / weaponId | rate limit + state machine |
+| `Parry` ✅ | RemoteEvent | C→S | facing | rate limit + whiff cooldown + timing (ping-compensated, capped) + reach + cone |
+| `HitConfirm` ✅ | RemoteEvent | S→C | { Hits, Weakpoints, Kills, Heal, Damage } | — |
+| `ProjectileEvent` ✅ | RemoteEvent | S→C | "Spawn", origin, velocity, ownerUserId / "Detonate", position, radius | — |
 | `EnemyTelegraph` | RemoteEvent | S→C | enemyId, attackId, startServerTime | — |
-| `ParryResult` | RemoteEvent | S→C | success, kind | — |
-| `PlayerState` | RemoteEvent | S→C | health, ammo, dash charges (authoritative corrections) | on change |
+| `ParryResult` ✅ | RemoteEvent | S→C | success, heal | — |
+| `PlayerState` ✅ | RemoteEvent | S→C | { Health, MaxHealth, Equipped, Ammo, Seed, Dead, Reloading } | on change |
 | `StyleUpdate` | UnreliableRemoteEvent | S→C | meter, rank | ≤ 10 Hz (latest wins, loss is harmless) |
 | `StyleEvent` | RemoteEvent | S→C | label, points | on event |
 | `MusicContext` | UnreliableRemoteEvent | S→C | awareCount, combatAge, bossPhase | ≤ 4 Hz |

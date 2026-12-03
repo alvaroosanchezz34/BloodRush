@@ -57,6 +57,21 @@ local DEFINITIONS: { [string]: Definition } = {
 		Direction = "ClientToServer",
 		Description = "Fire pressed. Args: weaponId, origin, direction, shotTime, shotIndex. Server re-casts and derives spread.",
 	},
+	AltFire = {
+		Kind = "RemoteEvent",
+		Direction = "ClientToServer",
+		Description = "Alt fire released. Args: weaponId, origin, direction, shotTime, shotIndex. Charge is timed by the server.",
+	},
+	Parry = {
+		Kind = "RemoteEvent",
+		Direction = "ClientToServer",
+		Description = "Parry pressed. Args: facing (unit Vector3). Server checks timing, reach and cone.",
+	},
+	ParryResult = {
+		Kind = "RemoteEvent",
+		Direction = "ServerToClient",
+		Description = "Outcome of a parry. Args: success boolean, heal number.",
+	},
 	EquipWeapon = {
 		Kind = "RemoteEvent",
 		Direction = "ClientToServer",

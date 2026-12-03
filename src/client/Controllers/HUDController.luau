@@ -32,6 +32,10 @@ local ammoText: TextLabel? = nil
 local hitmarker: Frame? = nil
 local flash: Frame? = nil
 local deathText: TextLabel? = nil
+local parryText: TextLabel? = nil
+local chargeBar: Frame? = nil
+local parryTimer = 0
+local parryWhite = 0
 local hitmarkerTimer = 0
 local flashAlpha = 0
 local lastHealth: number? = nil
@@ -140,6 +144,27 @@ local function build()
 	dead.Visible = false
 	deathText = dead
 
+	-- Parry feedback and the alt-fire charge bar under the crosshair.
+	local parryLabel = label(screen, "Parry", UDim2.fromOffset(300, 40), UDim2.new(0.5, -150, 0.5, 40), 30)
+	parryLabel.Text = "PARRY"
+	parryLabel.Visible = false
+	parryText = parryLabel
+	local chargeBack = Instance.new("Frame")
+	chargeBack.Name = "Charge"
+	chargeBack.AnchorPoint = Vector2.new(0.5, 0)
+	chargeBack.Position = UDim2.new(0.5, 0, 0.5, 22)
+	chargeBack.Size = UDim2.fromOffset(60, 4)
+	chargeBack.BackgroundColor3 = Color3.fromRGB(20, 18, 18)
+	chargeBack.BorderSizePixel = 0
+	chargeBack.Visible = false
+	chargeBack.Parent = screen
+	local chargeFill = Instance.new("Frame")
+	chargeFill.Size = UDim2.fromScale(0, 1)
+	chargeFill.BackgroundColor3 = TEXT_COLOR
+	chargeFill.BorderSizePixel = 0
+	chargeFill.Parent = chargeBack
+	chargeBar = chargeFill
+
 	screen.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
@@ -199,13 +224,53 @@ local function update(dt: number)
 	local frame = flash
 	if frame then
 		flashAlpha *= math.exp(-5 * dt)
-		frame.BackgroundTransparency = 1 - flashAlpha
+		parryWhite *= math.exp(-9 * dt)
+		-- A successful parry flashes white; damage flashes red.
+		if parryWhite > flashAlpha then
+			frame.BackgroundColor3 = TEXT_COLOR
+			frame.BackgroundTransparency = 1 - parryWhite
+		else
+			frame.BackgroundColor3 = ACCENT
+			frame.BackgroundTransparency = 1 - flashAlpha
+		end
 	end
+	local parryLabel = parryText
+	if parryLabel and parryTimer > 0 then
+		parryTimer -= dt
+		parryLabel.Visible = parryTimer > 0
+	end
+end
+
+local function onParried(success: boolean)
+	local parryLabel = parryText
+	if parryLabel == nil then
+		return
+	end
+	parryLabel.Text = if success then "PARRY" else "WHIFF"
+	parryLabel.TextColor3 = if success then TEXT_COLOR else Color3.fromRGB(120, 116, 110)
+	parryLabel.Visible = true
+	parryTimer = if success then 0.6 else 0.3
+	if success then
+		parryWhite = 0.5
+	end
+end
+
+local function onCharge(fraction: number)
+	local fill = chargeBar
+	if fill == nil then
+		return
+	end
+	local back = fill.Parent :: Frame
+	back.Visible = fraction > 0
+	fill.Size = UDim2.fromScale(fraction, 1)
+	fill.BackgroundColor3 = if fraction >= 1 then ACCENT else TEXT_COLOR
 end
 
 function HUDController.Init(_self)
 	WeaponController.Changed:Connect(render)
 	WeaponController.HitConfirmed:Connect(onHit)
+	WeaponController.Parried:Connect(onParried)
+	WeaponController.AltCharge:Connect(onCharge)
 end
 
 function HUDController.Start(_self)

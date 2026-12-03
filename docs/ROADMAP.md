@@ -55,9 +55,18 @@ Criteria 2–5 require Roblox Studio and must be confirmed by a developer on a W
 - Server sanity check never triggers during legitimate play in the Movement Lab; does trigger on a scripted teleport.
 - 60 FPS with debug overlay on.
 
-## M3 — Weapons, damage, Blood Engine, first enemy
+## M3 — Weapons, damage, Blood Engine, first enemy 🔶 playable in Studio, lag compensation pending
 
 **Scope:** WeaponController + viewmodel (graybox), RIFT-6, BREACH-12, GRAVEMAKER (primary + alt), CombatService (validation, lag-compensated hits, server projectiles), EnemyService + AI state machine, SCRAPPER, Blood Engine healing, HUD (health, ammo, crosshair, hit markers).
+
+**Status (2026-12-03):** implemented — `CombatRules` (pure, 19 offline specs), `CombatService`, `EnemyService` with the SCRAPPER state machine, `WeaponController`, `HUDController`; parry (planned for M4) was pulled forward. Verified in Studio Play, driven through the MCP:
+- RIFT-6 hit for 30; BREACH-12 point-blank volley killed a SCRAPPER (90 damage) and healed 78→100 (Blood Engine); GRAVEMAKER direct hit + splash (24 splash at range, kill on impact).
+- Fault Line (charged RIFT-6): 85 damage, +40 heal. Breach Wave: 3 hits, 1 kill, survivors staggered and knocked back, player launched backward.
+- SCRAPPER chases, telegraphs (orange tint), claws and lunges; player death → restart in 1.0 s; the hub encounter resets on death/restart; enemies do not collide with the player.
+- Parry: 5/5 server-confirmed parries inside the window, attackers staggered, +22 heal.
+- Camera recoil now recovers at `Recoil.RecoverySpeed` (5° kick back to 0 in ≈ 0.25 s).
+
+**Still open:** lag-compensated rewind (`shotTime` is validated but not used yet), hit registration at 100 ms simulated lag, rocket-jump height measured in game (impulse is unit-tested), real audio/VFX, enemy hurt/death feedback.
 
 **Acceptance criteria**
 - All three weapons fire, reload and use alt fire with values from `WeaponConfig`; shotgun recoil and rocket jump move the player.

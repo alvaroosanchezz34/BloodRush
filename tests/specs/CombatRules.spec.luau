@@ -122,6 +122,48 @@ return function()
 		end)
 	end)
 
+	describe("parry", function()
+		local parry = CombatConfig.Parry
+
+		it("accepts inside the window before the active frame and during it", function()
+			local windup, active = 0.45, 0.12
+			expect(CombatRules.parryTimingOk(windup - parry.Window, windup, active, parry.Window, 0)).to.equal(true)
+			expect(CombatRules.parryTimingOk(windup + active * 0.5, windup, active, parry.Window, 0)).to.equal(true)
+		end)
+
+		it("rejects early and late parries", function()
+			local windup, active = 0.45, 0.12
+			expect(CombatRules.parryTimingOk(0, windup, active, parry.Window, 0)).to.equal(false)
+			expect(CombatRules.parryTimingOk(windup + active + 0.01, windup, active, parry.Window, 0)).to.equal(false)
+		end)
+
+		it("widens the window by the latency compensation only", function()
+			local windup, active = 0.6, 0.35
+			local early = windup - parry.Window - parry.MaxLatencyCompensation
+			expect(CombatRules.parryTimingOk(early, windup, active, parry.Window, parry.MaxLatencyCompensation)).to.equal(
+				true
+			)
+			expect(CombatRules.parryTimingOk(early - 0.02, windup, active, parry.Window, parry.MaxLatencyCompensation)).to.equal(
+				false
+			)
+		end)
+
+		it("checks range and the front cone horizontally", function()
+			local origin = Vector3.zero
+			expect(CombatRules.inFrontCone(origin, FORWARD, Vector3.new(0, 3, -5), 7, 70)).to.equal(true)
+			expect(CombatRules.inFrontCone(origin, FORWARD, Vector3.new(0, 0, 5), 7, 70)).to.equal(false)
+			expect(CombatRules.inFrontCone(origin, FORWARD, Vector3.new(0, 0, -8), 7, 70)).to.equal(false)
+		end)
+	end)
+
+	describe("distanceToRay", function()
+		it("measures the closest distance to the segment", function()
+			expect(CombatRules.distanceToRay(Vector3.zero, FORWARD, 100, Vector3.new(2, 0, -50))).to.be.near(2, 1e-6)
+			expect(CombatRules.distanceToRay(Vector3.zero, FORWARD, 10, Vector3.new(0, 0, -13))).to.be.near(3, 1e-6)
+			expect(CombatRules.distanceToRay(Vector3.zero, FORWARD, 10, Vector3.new(0, 0, 4))).to.be.near(4, 1e-6)
+		end)
+	end)
+
 	describe("Blood Engine", function()
 		it("heals more the closer the player is", function()
 			local blood = CombatConfig.Blood

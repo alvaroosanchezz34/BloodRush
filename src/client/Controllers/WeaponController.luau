@@ -48,6 +48,8 @@ local WeaponController = {
 	Priority = 50,
 	Changed = Signal.new(),
 	HitConfirmed = Signal.new(),
+	Parried = Signal.new(), -- (success: boolean)
+	AltCharge = Signal.new(), -- (fraction 0..1, 0 when not charging)
 }
 
 export type AmmoView = { Magazine: number, Reserve: number } -- Reserve -1 = infinite
@@ -352,13 +354,13 @@ local function onProjectileEvent(kind: any, a: any, b: any, _owner: any)
 			shells[best].Part:Destroy()
 			table.remove(shells, best)
 		end
-		blast(a, projectile.SplashRadius)
+		local radius = if type(b) == "number" then b else projectile.SplashRadius
+		blast(a, radius)
 		-- Rocket jump: predicted locally, the server already applied the self damage.
 		local root = MovementController:GetRoot()
 		if root and not state.Dead then
 			local offset = root.Position - a
-			local multiplier =
-				CombatRules.splashMultiplier(offset.Magnitude, projectile.SplashRadius, projectile.SplashMinMultiplier)
+			local multiplier = CombatRules.splashMultiplier(offset.Magnitude, radius, projectile.SplashMinMultiplier)
 			if multiplier > 0 then
 				local away = if offset.Magnitude > 0.01 then offset.Unit else Vector3.yAxis
 				-- Bias upward so floor blasts launch instead of sliding the player.
@@ -407,7 +409,88 @@ local function onPlayerState(payload: any)
 	WeaponController.Changed:Fire(state)
 end
 
+-- Alt fire and parry ----------------------------------------------------------------
+
+local altChargeStart: number? = nil
+local lastAlt: { [string]: number } = {}
+
+local function sendAlt(id: Types.WeaponId)
+	local cfg = WeaponConfig[id]
+	local alt = cfg.AltFire
+	local now = os.clock()
+	local ammo = ammoOf(id)
+	if state.Dead or not state.Ready or now - equippedAt < cfg.EquipTime then
+		return
+	end
+	if now - (lastAlt[id] or -math.huge) < alt.Cooldown or ammo.Magazine < alt.AmmoCost then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local origin = camera.CFrame.Position
+	local direction = camera.CFrame.LookVector
+	lastAlt[id] = now
+	lastShot[id] = now
+	shotIndex += 1
+	ammo.Magazine -= alt.AmmoCost
+	Remotes.event("AltFire"):FireServer(id, origin, direction, workspace:GetServerTimeNow(), shotIndex)
+
+	local muzzle = muzzlePosition()
+	if id == "Rift6" then
+		raycastParams.FilterDescendantsInstances = { player.Character :: Instance, effectsFolder(), camera }
+		local hit = workspace:Raycast(origin, direction * cfg.Range, raycastParams)
+		local finish = if hit then hit.Position else origin + direction * cfg.Range
+		for _ = 1, 3 do
+			tracer(muzzle, finish) -- stacked tracers read as a thicker, brighter beam
+		end
+		InputController:AddLook(0, math.rad(cfg.Recoil.CameraPitch * 3))
+		recoilPending += math.rad(cfg.Recoil.CameraPitch * 3)
+		recoilRecovery = math.rad(cfg.Recoil.RecoverySpeed)
+		viewmodelKick = 0.6
+	elseif id == "Breach12" then
+		local params = alt.Params
+		blast(origin + direction * params.Range * 0.5, params.Range * 0.5)
+		-- The wave throws the shooter backward (and up when aiming down).
+		MovementController:AddVelocity(-direction * params.SelfLaunchSpeed)
+		viewmodelKick = 0.6
+	end
+	WeaponController.Changed:Fire(state)
+end
+
+local function updateAltFire()
+	local id = state.Equipped
+	local params = WeaponConfig[id].AltFire.Params
+	local chargeTime = params.ChargeTime
+	if chargeTime == nil then
+		if InputController:ConsumePress("AltFire") then
+			sendAlt(id)
+		end
+		return
+	end
+	-- Charged alt fire: hold to charge, release to fire once charged.
+	InputController:ConsumePress("AltFire")
+	if InputController:IsHeld("AltFire") then
+		altChargeStart = altChargeStart or os.clock()
+		WeaponController.AltCharge:Fire(math.clamp((os.clock() - (altChargeStart :: number)) / chargeTime, 0, 1))
+	elseif altChargeStart then
+		local charged = os.clock() - altChargeStart >= chargeTime
+		altChargeStart = nil
+		WeaponController.AltCharge:Fire(0)
+		if charged then
+			sendAlt(id)
+		end
+	end
+end
+
+local function updateParry()
+	if InputController:ConsumePress("Parry") and not state.Dead then
+		Remotes.event("Parry"):FireServer(workspace.CurrentCamera.CFrame.LookVector)
+		viewmodelKick = -0.5 -- shove the weapon forward: a punch
+	end
+end
+
 local function update(dt: number)
+	updateAltFire()
+	updateParry()
 	if recoilPending > 0 then
 		local back = math.min(recoilPending, recoilRecovery * dt)
 		recoilPending -= back
@@ -440,6 +523,9 @@ function WeaponController.Init(_self)
 		end
 	end)
 	Remotes.event("ProjectileEvent").OnClientEvent:Connect(onProjectileEvent)
+	Remotes.event("ParryResult").OnClientEvent:Connect(function(success: any)
+		WeaponController.Parried:Fire(success == true)
+	end)
 	UserInputService.InputChanged:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.MouseWheel and input.Position.Z ~= 0 then
 			cycle(if input.Position.Z > 0 then -1 else 1)

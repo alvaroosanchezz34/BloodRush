@@ -35,6 +35,8 @@ local Shared = ReplicatedStorage.Shared
 local EnemyConfig = require(Shared.Config.EnemyConfig)
 local Types = require(Shared.Types.Types)
 local Signal = require(Shared.Util.Signal)
+local CombatRules = require(Shared.Combat.CombatRules)
+local CombatConfig = require(Shared.Config.CombatConfig)
 local Log = require(Shared.Util.Log)
 
 local PlayerService = require(script.Parent.PlayerService)
@@ -235,6 +237,8 @@ local function setState(brain: Brain, newState: AIState)
 	brain.State = newState
 	brain.StateTime = 0
 	brain.Model:SetAttribute("State", newState)
+	-- While staggered the body is free so knockback and parry pushes carry it.
+	brain.Mover.Enabled = newState ~= "Staggered"
 	local tint = if newState == "Windup" then WINDUP_COLOR else BODY_COLOR
 	for _, piece in brain.Tinted do
 		piece.Color = tint
@@ -281,6 +285,51 @@ function EnemyService.ApplyDamage(_self, model: Model, amount: number, isWeakpoi
 end
 
 -- AI -------------------------------------------------------------------------------------
+
+-- Parry: finds an attack from an enemy targeting `player` that is about to land or is
+-- landing, within reach and in front of the player. Interrupts it and returns the enemy.
+function EnemyService.TryParry(_self, player: Player, origin: Vector3, facing: Vector3, latency: number): Model?
+	local parry = CombatConfig.Parry
+	local compensation = math.clamp(latency, 0, parry.MaxLatencyCompensation)
+	for model, brain in brains do
+		local attack = brain.Attack
+		if
+			attack
+			and attack.Parryable
+			and brain.Target == player
+			and (brain.State == "Windup" or brain.State == "Active")
+			and not brain.AttackHitDone
+		then
+			local elapsed = if brain.State == "Windup" then brain.StateTime else attack.Windup + brain.StateTime
+			local reach = parry.MeleeRange + (if attack.Kind == "Charge" then 4 else 0)
+			if
+				CombatRules.parryTimingOk(elapsed, attack.Windup, attack.ActiveTime, parry.Window, compensation)
+				and CombatRules.inFrontCone(origin, facing, brain.Root.Position, reach, parry.ConeDegrees)
+			then
+				brain.AttackHitDone = true
+				if attack.InterruptsOnParry then
+					setState(brain, "Staggered")
+					local away = Vector3.new(brain.Root.Position.X - origin.X, 0, brain.Root.Position.Z - origin.Z)
+					if away.Magnitude > 0.01 then
+						brain.Root.AssemblyLinearVelocity = away.Unit * 30 + Vector3.new(0, 12, 0)
+					end
+				end
+				return model
+			end
+		end
+	end
+	return nil
+end
+
+-- Pushes an enemy (staggering it so its movers release the body).
+function EnemyService.Knockback(_self, model: Model, velocity: Vector3)
+	local brain = brains[model]
+	if brain == nil then
+		return
+	end
+	setState(brain, "Staggered")
+	brain.Root.AssemblyLinearVelocity = velocity
+end
 
 local function playerRoot(player: Player): BasePart?
 	if player:GetAttribute("Dead") == true then

@@ -170,6 +170,51 @@ function CombatRules.bloodHealFraction(distance: number, blood: BloodConfig): nu
 	return blood.FarHealFraction
 end
 
+--[[
+	Parry timing. An attack can be parried while it is still winding up but will become
+	active within `window` (+ latency compensation), or while it is active.
+	`elapsed` is time since the windup started.
+]]
+function CombatRules.parryTimingOk(
+	elapsed: number,
+	windup: number,
+	activeTime: number,
+	window: number,
+	latencyCompensation: number
+): boolean
+	local untilActive = windup - elapsed
+	return untilActive <= window + latencyCompensation and elapsed <= windup + activeTime
+end
+
+-- True when `target` is within `range` of `origin` and inside a cone of `coneDegrees`
+-- (half-angle) around the horizontal `facing` direction.
+function CombatRules.inFrontCone(
+	origin: Vector3,
+	facing: Vector3,
+	target: Vector3,
+	range: number,
+	coneDegrees: number
+): boolean
+	local offset = Vector3.new(target.X - origin.X, 0, target.Z - origin.Z)
+	if offset.Magnitude > range then
+		return false
+	end
+	if offset.Magnitude < 1e-3 then
+		return true
+	end
+	local flatFacing = Vector3.new(facing.X, 0, facing.Z)
+	if flatFacing.Magnitude < 1e-3 then
+		return true
+	end
+	return offset.Unit:Dot(flatFacing.Unit) >= math.cos(math.rad(coneDegrees))
+end
+
+-- Distance from `point` to the segment origin + direction * [0, length].
+function CombatRules.distanceToRay(origin: Vector3, direction: Vector3, length: number, point: Vector3): number
+	local along = math.clamp((point - origin):Dot(direction), 0, length)
+	return (origin + direction * along - point).Magnitude
+end
+
 -- Token bucket that caps healing per second (burst = one second of healing).
 function CombatRules.newHealBudget(perSecond: number): HealBudget
 	return { PerSecond = perSecond, Available = perSecond, Last = nil }
