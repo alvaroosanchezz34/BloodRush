@@ -1,0 +1,701 @@
+--[[
+	Engine
+	A small stand-in for the parts of Roblox that the game uses, so that the real scripts
+	can run on the command line: one server and any number of clients, each with its own
+	copy of the place file, joined by a simulated network with latency, jitter and loss.
+
+	Time is virtual. engine:Run(10) simulates ten seconds as fast as possible, and the same
+	seed always gives the same result.
+
+	Instances come from Lune, which rejects properties that do not exist and values of the
+	wrong type. What this can NOT tell is how the game looks or feels, how fast it runs, or
+	whether Roblox behaves differently from this file: that has to be tried in Studio.
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local roblox = require("@lune/roblox")
+
+local SERVER_FRAME = 1 / 60
+local UNRELIABLE_LIMIT = 900 -- bytes, as documented for UnreliableRemoteEvent
+local TOP_BAR = 58 -- pixels; interface positions are measured from under it
+
+local Engine = {
+	PlaceFile = "build/test.rbxl", -- built with Rojo by tests/run.luau
+}
+Engine.__index = Engine
+
+local placeContents: string? = nil
+local current: any -- the running engine; the hooks installed in Lune are global
+
+-- Events and threads ---------------------------------------------------------
+
+local function resume(thread: thread, ...: any)
+	local ok, err = coroutine.resume(thread, ...)
+	if not ok then
+		table.insert(current.Errors, `{err}\n{debug.traceback(thread)}`)
+	end
+end
+
+local function spawn(callback: any, ...: any): thread
+	local thread = if type(callback) == "thread" then callback else coroutine.create(callback)
+	resume(thread, ...)
+	return thread
+end
+
+local function newSignal()
+	local connections = {}
+	local signal = {}
+
+	function signal.Connect(_: any, handler: any)
+		local connection = { Connected = true, Handler = handler }
+		function connection.Disconnect()
+			connection.Connected = false
+		end
+		table.insert(connections, connection)
+		return connection
+	end
+
+	function signal.Fire(_: any, ...: any)
+		for _, connection in table.clone(connections) do
+			if connection.Connected then
+				spawn(connection.Handler, ...)
+			end
+		end
+	end
+
+	return signal
+end
+
+local function signalOf(instance: any, name: string)
+	local signals = current._signals[instance]
+	if signals == nil then
+		signals = {}
+		current._signals[instance] = signals
+	end
+	if signals[name] == nil then
+		signals[name] = newSignal()
+	end
+	return signals[name]
+end
+
+local function taskLibrary()
+	return {
+		spawn = spawn,
+		defer = function(callback: any, ...: any)
+			local arguments = table.pack(...)
+			current:Schedule(0, function()
+				spawn(callback, table.unpack(arguments, 1, arguments.n))
+			end)
+		end,
+		delay = function(seconds: number, callback: any, ...: any)
+			local arguments = table.pack(...)
+			current:Schedule(seconds, function()
+				spawn(callback, table.unpack(arguments, 1, arguments.n))
+			end)
+		end,
+		wait = function(seconds: number?): number
+			local thread, start = coroutine.running(), current.Now
+			current:Schedule(math.max(seconds or 0, 1 / 60), function()
+				resume(thread, current.Now - start)
+			end)
+			return coroutine.yield()
+		end,
+	}
+end
+
+-- Hooks into Lune's instances ------------------------------------------------
+
+local EVENTS = {
+	RunService = { "Heartbeat" },
+	Players = { "PlayerAdded", "PlayerRemoving" },
+	UserInputService = { "InputBegan", "TouchStarted", "TouchMoved", "TouchEnded" },
+	GuiObject = { "MouseEnter", "MouseLeave" },
+	GuiButton = { "Activated", "MouseButton1Down", "MouseButton1Up" },
+	RemoteEvent = { "OnServerEvent", "OnClientEvent" },
+	UnreliableRemoteEvent = { "OnServerEvent", "OnClientEvent" },
+}
+
+local function machineOf(instance: any): any
+	return current._machines[instance:FindFirstAncestorOfClass("DataModel")]
+end
+
+-- Copies a value as a remote would, refusing what a remote cannot carry.
+local function transfer(value: any): any
+	local kind = typeof(value)
+	if kind == "table" then
+		assert(getmetatable(value) == nil, "a table with a metatable cannot be sent")
+		local copy, keyType = {}, nil
+		for key, child in value do
+			keyType = keyType or type(key)
+			assert(type(key) == keyType, "a table with mixed keys cannot be sent")
+			assert(keyType == "number" or keyType == "string", `a table with {keyType} keys cannot be sent`)
+			copy[key] = transfer(child)
+		end
+		return copy
+	elseif kind == "buffer" then
+		return buffer.fromstring(buffer.tostring(value))
+	end
+	assert(kind ~= "function" and kind ~= "thread", `a {kind} cannot be sent`)
+	return value
+end
+
+local function hookRemote(className: string, reliable: boolean)
+	roblox.implementMethod(className, "FireServer", function(remote: any, ...: any)
+		local client = machineOf(remote)
+		assert(client.Kind == "client", "FireServer was called on the server")
+		current:_send(client, current.Server, reliable, remote.Name, "OnServerEvent", client.ServerPlayer, ...)
+	end)
+	roblox.implementMethod(className, "FireClient", function(remote: any, player: any, ...: any)
+		assert(machineOf(remote).Kind == "server", "FireClient was called on a client")
+		local client = assert(current._clients[player], "FireClient needs a connected player")
+		current:_send(client, client, reliable, remote.Name, "OnClientEvent", nil, ...)
+	end)
+end
+
+local function installHooks()
+	for className, names in EVENTS do
+		for _, name in names do
+			roblox.implementProperty(className, name, function(instance: any)
+				return signalOf(instance, name)
+			end)
+		end
+	end
+	hookRemote("RemoteEvent", true)
+	hookRemote("UnreliableRemoteEvent", false)
+
+	roblox.implementMethod("DataModel", "IsLoaded", function()
+		return true
+	end)
+	roblox.implementMethod("Instance", "GetPropertyChangedSignal", function(instance: any, property: string)
+		return signalOf(instance, `{property} changed`)
+	end)
+	roblox.implementMethod("Instance", "WaitForChild", function(instance: any, name: string)
+		return assert(instance:FindFirstChild(name), `{instance:GetFullName()} has no child called {name}`)
+	end)
+
+	roblox.implementMethod("RunService", "IsServer", function(service: any)
+		return machineOf(service).Kind == "server"
+	end)
+	roblox.implementMethod("RunService", "IsClient", function(service: any)
+		return machineOf(service).Kind == "client"
+	end)
+	roblox.implementMethod("RunService", "IsStudio", function()
+		return current.Studio
+	end)
+	roblox.implementMethod(
+		"RunService",
+		"BindToRenderStep",
+		function(service: any, name: string, priority: number, callback: any)
+			table.insert(machineOf(service)._renderSteps, { Name = name, Priority = priority, Callback = callback })
+		end
+	)
+
+	roblox.implementMethod("Players", "GetPlayers", function(players: any)
+		local list = {}
+		for _, child in players:GetChildren() do
+			if child:IsA("Player") then
+				table.insert(list, child)
+			end
+		end
+		return list
+	end)
+	roblox.implementMethod("Player", "GetNetworkPing", function(player: any)
+		return machineOf(player).Ping
+	end)
+
+	roblox.implementMethod("UserInputService", "GetMouseLocation", function(service: any)
+		return machineOf(service).Mouse
+	end)
+	roblox.implementMethod("StarterGui", "SetCoreGuiEnabled", function() end)
+	roblox.implementMethod("StarterGui", "SetCore", function(service: any, name: string)
+		-- The first attempts fail in Roblox too, until its own scripts have loaded.
+		local client = machineOf(service)
+		client.CoreCalls += 1
+		assert(client.CoreCalls > 2, `SetCore: {name} has not been registered by the CoreScripts`)
+	end)
+	roblox.implementMethod(
+		"TweenService",
+		"Create",
+		function(_: any, instance: any, info: any, goals: { [string]: any })
+			return {
+				Play = function()
+					current:Schedule(info.Time, function()
+						for property, value in goals do
+							instance[property] = value
+						end
+					end)
+				end,
+			}
+		end
+	)
+
+	roblox.implementMethod("Workspace", "BulkMoveTo", function(_: any, parts: { any }, places: { any }, mode: any)
+		assert(#parts == #places, "BulkMoveTo needs as many CFrames as parts")
+		assert(mode == roblox.Enum.BulkMoveMode.FireCFrameChanged)
+		for index, part in parts do
+			part.CFrame = places[index]
+		end
+	end)
+	roblox.implementMethod("Camera", "ViewportPointToRay", function(camera: any, x: number, y: number)
+		local screen = camera.ViewportSize
+		local tangent = math.tan(math.rad(camera.FieldOfView) / 2)
+		local right = (2 * x / screen.X - 1) * tangent * screen.X / screen.Y
+		local up = (1 - 2 * y / screen.Y) * tangent
+		local direction = camera.CFrame:VectorToWorldSpace(roblox.Vector3.new(right, up, -1))
+		return roblox.Ray.new(camera.CFrame.Position, direction.Unit)
+	end)
+end
+installHooks()
+
+-- Scripts --------------------------------------------------------------------
+
+local DATATYPES = {
+	"CFrame",
+	"Color3",
+	"ColorSequence",
+	"ColorSequenceKeypoint",
+	"Enum",
+	"Font",
+	"Instance",
+	"NumberRange",
+	"NumberSequence",
+	"NumberSequenceKeypoint",
+	"Ray",
+	"Rect",
+	"UDim",
+	"UDim2",
+	"Vector2",
+	"Vector3",
+}
+
+local function environmentFor(machine: any): { [string]: any }
+	local function writer(kind: string)
+		return function(...: any)
+			local words = {}
+			for index = 1, select("#", ...) do
+				words[index] = tostring((select(index, ...)))
+			end
+			table.insert(machine.Output, { Kind = kind, Text = table.concat(words, " ") })
+		end
+	end
+
+	local environment: { [string]: any } = {
+		assert = assert,
+		error = error,
+		getmetatable = getmetatable,
+		ipairs = ipairs,
+		next = next,
+		pairs = pairs,
+		pcall = pcall,
+		rawequal = rawequal,
+		rawget = rawget,
+		rawlen = rawlen,
+		rawset = rawset,
+		select = select,
+		setmetatable = setmetatable,
+		tonumber = tonumber,
+		tostring = tostring,
+		type = type,
+		typeof = typeof,
+		unpack = unpack,
+		xpcall = xpcall,
+
+		bit32 = bit32,
+		buffer = buffer,
+		coroutine = coroutine,
+		debug = debug,
+		math = math,
+		string = string,
+		table = table,
+		utf8 = utf8,
+
+		game = machine.Game,
+		workspace = machine.Game:GetService("Workspace"),
+		task = taskLibrary(),
+		os = {
+			clock = function()
+				return current.Now
+			end,
+		},
+		print = writer("print"),
+		warn = writer("warn"),
+		Random = {
+			new = function()
+				return {
+					NextNumber = function()
+						return current:Random()
+					end,
+				}
+			end,
+		},
+		TweenInfo = {
+			new = function(seconds: number)
+				return { Time = seconds }
+			end,
+		},
+	}
+	for _, name in DATATYPES do
+		environment[name] = (roblox :: any)[name]
+	end
+	environment.require = function(target: any)
+		return machine:_requireInstance(target)
+	end
+	return environment
+end
+
+-- Machines: one server or one client -----------------------------------------
+
+local Machine = {}
+Machine.__index = Machine
+
+local function newMachine(kind: string, place: string)
+	local machine = setmetatable({
+		Kind = kind,
+		Game = roblox.deserializePlace(place),
+		Connected = true,
+		Output = {}, -- { Kind = "print" | "warn", Text = string }
+		Stall = 0, -- seconds that the next frame will be late
+
+		_modules = {},
+		_renderSteps = {},
+		_observers = {},
+		_inbox = {}, -- network events waiting for the next frame
+	}, Machine)
+	current._machines[machine.Game] = machine
+	machine._environment = environmentFor(machine)
+	return machine
+end
+
+function Machine._load(self: any, source: any): any
+	local environment = table.clone(self._environment)
+	environment.script = source
+	return luau.load(source.Source, {
+		debugName = source:GetFullName(),
+		environment = environment,
+		injectGlobals = false,
+	})
+end
+
+function Machine._requireInstance(self: any, target: any): any
+	assert(typeof(target) == "Instance" and target.ClassName == "ModuleScript", "require needs a ModuleScript")
+	local module = self._modules[target]
+	if module == nil then
+		module = { Loading = true }
+		self._modules[target] = module
+		local results = table.pack(self:_load(target)())
+		assert(results.n == 1, `{target:GetFullName()} did not return exactly one value`)
+		module.Value = results[1]
+		module.Loading = false
+	end
+	assert(not module.Loading, `{target:GetFullName()} requires itself, directly or not`)
+	return module.Value
+end
+
+-- Finds an instance of the project: "Shared/...", "Server/..." or "Client/...".
+function Machine.Find(self: any, path: string): any
+	local parts = string.split(path, "/")
+	local instance: any
+	if parts[1] == "Shared" then
+		instance = self.Game:GetService("ReplicatedStorage")
+	elseif parts[1] == "Server" then
+		instance = self.Game:GetService("ServerScriptService")
+	elseif self.Player then
+		instance = self.Player:WaitForChild("PlayerScripts")
+	else
+		instance = self.Game:GetService("StarterPlayer"):WaitForChild("StarterPlayerScripts")
+	end
+	for _, part in parts do
+		instance = instance:WaitForChild(part)
+	end
+	return instance
+end
+
+-- Returns the module at `path`, shared with the scripts that run on this machine.
+function Machine.Require(self: any, path: string): any
+	return self:_requireInstance(self:Find(path))
+end
+
+function Machine._runScripts(self: any, container: any, className: string)
+	for _, descendant in container:GetDescendants() do
+		if descendant.ClassName == className then
+			spawn(self:_load(descendant))
+		end
+	end
+end
+
+function Machine._frame(self: any, dt: number)
+	local inbox = self._inbox
+	self._inbox = {}
+	for _, deliver in inbox do
+		deliver()
+	end
+	if self.Kind == "server" then
+		signalOf(self.Game:GetService("RunService"), "Heartbeat"):Fire(dt)
+	else
+		for _, gui in self.Player.PlayerGui:GetChildren() do
+			local covers = gui.ScreenInsets == roblox.Enum.ScreenInsets.None
+			gui.AbsolutePosition = roblox.Vector2.new(0, if covers then -TOP_BAR else 0)
+		end
+		table.sort(self._renderSteps, function(a: any, b: any)
+			return a.Priority < b.Priority
+		end)
+		for _, step in self._renderSteps do
+			spawn(step.Callback, dt)
+		end
+	end
+	for _, observer in self._observers do
+		observer(dt)
+	end
+end
+
+-- Runs `observer(dt)` at the end of every frame of this machine, to take measurements.
+function Machine.OnFrame(self: any, observer: (dt: number) -> ())
+	table.insert(self._observers, observer)
+end
+
+function Machine._startFrames(self: any, seconds: number)
+	local last = current.Now
+	local function frame()
+		if self.Connected then
+			local now = current.Now
+			self:_frame(now - last)
+			last = now
+			current:Schedule(seconds + self.Stall, frame)
+			self.Stall = 0
+		end
+	end
+	current:Schedule(seconds * current:Random(), frame)
+end
+
+-- Input (clients only).
+
+function Machine.Press(self: any, key: any)
+	local input = roblox.Instance.new("InputObject")
+	input.KeyCode = key
+	input.UserInputType = roblox.Enum.UserInputType.Keyboard
+	signalOf(self.Game:GetService("UserInputService"), "InputBegan"):Fire(input, false)
+end
+
+function Machine.Click(_self: any, button: any)
+	signalOf(button, "Activated"):Fire()
+end
+
+-- Returns a finger with Move and Lift.
+function Machine.Touch(self: any, x: number, y: number, processed: boolean?)
+	local service = self.Game:GetService("UserInputService")
+	local input = roblox.Instance.new("InputObject")
+	input.UserInputType = roblox.Enum.UserInputType.Touch
+	input.Position = roblox.Vector3.new(x, y, 0)
+	signalOf(service, "TouchStarted"):Fire(input, processed == true)
+	return {
+		Move = function(_: any, newX: number, newY: number)
+			input.Position = roblox.Vector3.new(newX, newY, 0)
+			signalOf(service, "TouchMoved"):Fire(input, processed == true)
+		end,
+		Lift = function()
+			signalOf(service, "TouchEnded"):Fire(input, processed == true)
+		end,
+	}
+end
+
+function Machine.SetTouch(self: any, touch: boolean)
+	local service = self.Game:GetService("UserInputService")
+	service.PreferredInput = if touch
+		then roblox.Enum.PreferredInput.Touch
+		else roblox.Enum.PreferredInput.KeyboardAndMouse
+	signalOf(service, "PreferredInput changed"):Fire()
+end
+
+-- The engine -----------------------------------------------------------------
+
+export type Options = { Seed: number?, Studio: boolean? }
+
+function Engine.new(options: Options?): any
+	local settings = options or {} :: Options
+	placeContents = placeContents or fs.readFile(Engine.PlaceFile)
+	local self = setmetatable({
+		Now = 0,
+		Studio = settings.Studio ~= false,
+		Errors = {}, -- uncaught errors of any script
+		Server = nil :: any,
+		Clients = {},
+		_place = placeContents,
+		_seed = settings.Seed or 1,
+		_queue = {}, -- pending callbacks, the next one last
+		_signals = {},
+		_machines = {},
+		_clients = {},
+	}, Engine)
+	current = self
+	return self
+end
+
+function Engine.Random(self: any): number
+	self._seed = self._seed * 16807 % 2147483647
+	return self._seed / 2147483647
+end
+
+function Engine.Schedule(self: any, delay: number, callback: () -> ())
+	local due = self.Now + delay
+	local queue = self._queue
+	local index = #queue + 1
+	while index > 1 and queue[index - 1].Due <= due do
+		index -= 1
+	end
+	table.insert(queue, index, { Due = due, Callback = callback })
+end
+
+-- Simulates the given time.
+function Engine.Run(self: any, seconds: number)
+	local finish = self.Now + seconds
+	local queue = self._queue
+	while #queue > 0 and queue[#queue].Due <= finish do
+		local event = table.remove(queue)
+		self.Now = event.Due
+		event.Callback()
+	end
+	self.Now = finish
+end
+
+-- Sends a remote call over the connection of `client`.
+function Engine._send(
+	self: any,
+	client: any,
+	target: any,
+	reliable: boolean,
+	remoteName: string,
+	event: string,
+	sender: any,
+	...: any
+)
+	local arguments = table.pack(...)
+	local bytes = 0
+	for index = 1, arguments.n do
+		arguments[index] = transfer(arguments[index])
+		if typeof(arguments[index]) == "buffer" then
+			bytes += buffer.len(arguments[index])
+		end
+	end
+	assert(reliable or bytes <= UNRELIABLE_LIMIT, `{remoteName}: an unreliable packet of {bytes} bytes is too large`)
+
+	local traffic = client.Traffic[event]
+	traffic.Packets += 1
+	traffic.Bytes += bytes
+
+	local arrival = self.Now + client.Ping / 2 + client.Jitter * self:Random()
+	local lost = self:Random() < client.Loss
+	if reliable then
+		-- Lost packets are sent again, and nothing overtakes them.
+		if lost then
+			arrival += client.Ping
+		end
+		arrival = math.max(arrival, traffic.LastArrival)
+		traffic.LastArrival = arrival
+	elseif lost then
+		return
+	end
+
+	self:Schedule(arrival - self.Now, function()
+		table.insert(target._inbox, function()
+			local remotes = target.Game:GetService("ReplicatedStorage").Shared.Remotes
+			local remote = remotes:FindFirstChild(remoteName)
+			if remote == nil or not client.Connected then
+				return
+			end
+			if sender then
+				signalOf(remote, event):Fire(sender, table.unpack(arguments, 1, arguments.n))
+			else
+				signalOf(remote, event):Fire(table.unpack(arguments, 1, arguments.n))
+			end
+		end)
+	end)
+end
+
+function Engine.StartServer(self: any): any
+	local server = newMachine("server", self._place)
+	self.Server = server
+	server:_runScripts(server.Game:GetService("ServerScriptService"), "Script")
+	server:_startFrames(SERVER_FRAME)
+	return server
+end
+
+-- A machine with every module of the project but nothing running, for unit tests.
+function Engine.Sandbox(self: any): any
+	return newMachine("server", self._place)
+end
+
+export type ClientOptions = {
+	Name: string?,
+	Ping: number?, -- round trip, in seconds
+	Jitter: number?, -- largest extra delay per packet, in seconds
+	Loss: number?, -- fraction of packets lost
+	Fps: number?,
+	Screen: any?, -- Vector2
+	Touch: boolean?,
+	Locale: string?,
+}
+
+function Engine._newPlayer(_self: any, machine: any, name: string, userId: number): any
+	local player = roblox.Instance.new("Player")
+	player.Name = name
+	player.DisplayName = name
+	player.UserId = userId
+	player.Parent = machine.Game:GetService("Players")
+	return player
+end
+
+function Engine.Join(self: any, options: ClientOptions?): any
+	local settings = options or {} :: ClientOptions
+	local userId = #self.Clients + 1
+	local name = settings.Name or `Player{userId}`
+	local screen = settings.Screen or roblox.Vector2.new(1920, 1080)
+
+	local client = newMachine("client", self._place)
+	client.Ping = settings.Ping or 0.06
+	client.Jitter = settings.Jitter or 0
+	client.Loss = settings.Loss or 0
+	client.Mouse = screen / 2
+	client.CoreCalls = 0
+	client.Traffic = {
+		OnServerEvent = { Packets = 0, Bytes = 0, LastArrival = 0 },
+		OnClientEvent = { Packets = 0, Bytes = 0, LastArrival = 0 },
+	}
+	table.insert(self.Clients, client)
+
+	local game = client.Game
+	game:GetService("ServerScriptService"):ClearAllChildren() -- never sent to clients
+	local player = self:_newPlayer(client, name, userId)
+	game:GetService("Players").LocalPlayer = player
+	client.Player = player
+	roblox.Instance.new("PlayerGui").Parent = player
+	local scripts = roblox.Instance.new("PlayerScripts")
+	scripts.Parent = player
+	for _, child in game:GetService("StarterPlayer"):WaitForChild("StarterPlayerScripts"):GetChildren() do
+		child:Clone().Parent = scripts
+	end
+	local camera = roblox.Instance.new("Camera")
+	camera.ViewportSize = screen
+	camera.Parent = game:GetService("Workspace")
+	game:GetService("Workspace").CurrentCamera = camera
+	client.Camera = camera
+	game:GetService("LocalizationService").RobloxLocaleId = settings.Locale or "en-us"
+	client:SetTouch(settings.Touch == true)
+
+	client.ServerPlayer = self:_newPlayer(self.Server, name, userId)
+	self._clients[client.ServerPlayer] = client
+	signalOf(self.Server.Game:GetService("Players"), "PlayerAdded"):Fire(client.ServerPlayer)
+
+	client:_runScripts(scripts, "LocalScript")
+	client:_startFrames(1 / (settings.Fps or 60))
+	return client
+end
+
+function Engine.Leave(self: any, client: any)
+	signalOf(self.Server.Game:GetService("Players"), "PlayerRemoving"):Fire(client.ServerPlayer)
+	client.ServerPlayer.Parent = nil
+	client.Connected = false
+	self._clients[client.ServerPlayer] = nil
+end
+
+return Engine

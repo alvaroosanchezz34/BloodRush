@@ -1,0 +1,84 @@
+{
+	"name": "AgarArena",
+	"tree": {
+		"$className": "DataModel",
+		"Workspace": {
+			"$className": "Workspace",
+			"$properties": {
+				"StreamingEnabled": false
+			}
+		},
+		"Players": {
+			"$className": "Players",
+			"$properties": {
+				"CharacterAutoLoads": false
+			}
+		},
+		"ReplicatedStorage": {
+			"$className": "ReplicatedStorage",
+			"Shared": {
+				"$path": "src/shared"
+			}
+		},
+		"ServerScriptService": {
+			"$className": "ServerScriptService",
+			"Server": {
+				"$path": "src/server"
+			}
+		},
+		"StarterPlayer": {
+			"$className": "StarterPlayer",
+			"$properties": {
+				"DevComputerMovementMode": "Scriptable",
+				"DevTouchMovementMode": "Scriptable",
+				"EnableMouseLockOption": false
+			},
+			"StarterPlayerScripts": {
+				"$className": "StarterPlayerScripts",
+				"Client": {
+					"$path": "src/client"
+				}
+			}
+		},
+		"StarterGui": {
+			"$className": "StarterGui",
+			"$properties": {
+				"ScreenOrientation": "LandscapeSensor"
+			}
+		},
+		"Lighting": {
+			"$className": "Lighting",
+			"$ignoreUnknownInstances": false,
+			"$properties": {
+				"LightingStyle": "Soft",
+				"PrioritizeLightingQuality": false,
+				"GlobalShadows": false,
+				"Ambient": [
+					1,
+					1,
+					1
+				],
+				"OutdoorAmbient": [
+					1,
+					1,
+					1
+				],
+				"Brightness": 0,
+				"ClockTime": 14,
+				"EnvironmentDiffuseScale": 0,
+				"EnvironmentSpecularScale": 0,
+				"ExposureCompensation": 0,
+				"FogStart": 0,
+				"FogEnd": 100000
+			},
+			"Bloom": {
+				"$className": "BloomEffect",
+				"$properties": {
+					"Intensity": 0.45,
+					"Size": 20,
+					"Threshold": 1.1
+				}
+			}
+		}
+	}
+}
