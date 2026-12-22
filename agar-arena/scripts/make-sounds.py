@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Makes every sound of the game from scratch: assets/sounds/*.ogg
 
-They are synthesized here, so nobody else has any right over them. The result is always
-the same; it only has to be run again after changing this file.
+They are synthesized here from simple waves and noise: there are no samples or recordings of
+anybody. The result is always the same; it only has to be run again after changing this file.
 
 Needs Python 3 with numpy, and ffmpeg.
     python3 scripts/make-sounds.py            all of them
