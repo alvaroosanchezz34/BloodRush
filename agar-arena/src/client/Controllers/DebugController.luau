@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 
 local create = require(script.Parent.Parent.View.create)
+local FoodViewController = require(script.Parent.FoodViewController)
 local WorldController = require(script.Parent.WorldController)
 
 local REFRESH_SECONDS = 0.25
@@ -44,10 +45,11 @@ local function describe(frameTime: number): string
 	local lines = {
 		`{Config.Game.Title} {Config.Game.Version}`,
 		string.format(
-			"%.0f fps   %.0f ms ping   %d cells",
+			"%.0f fps   %.0f ms ping   %d cells   %d pellets drawn",
 			1 / frameTime,
 			localPlayer:GetNetworkPing() * 1000,
-			cellCount
+			cellCount,
+			FoodViewController.Shown
 		),
 	}
 	if WorldController.Own then

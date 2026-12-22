@@ -16,6 +16,7 @@ return Freeze.deep({
 	Game = require(script.Game),
 	Arena = require(script.Arena),
 	Cell = require(script.Cell),
+	Food = require(script.Food),
 	Net = require(script.Net),
 	Camera = require(script.Camera),
 	Input = require(script.Input),

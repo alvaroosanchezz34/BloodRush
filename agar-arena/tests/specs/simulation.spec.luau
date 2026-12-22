@@ -12,8 +12,9 @@ return function(test)
 	local function motion(x: number, z: number, mass: number?): any
 		return { X = x, Z = z, VX = 0, VZ = 0, Mass = mass or Config.Cell.StartMass }
 	end
-	local function distance(state: any): number
-		return math.sqrt(state.X ^ 2 + state.Z ^ 2)
+	-- Distance from the centre of the arena to the farthest point of the cell.
+	local function reach(state: any): number
+		return math.sqrt(state.X ^ 2 + state.Z ^ 2) + CellMath.radius(state.Mass)
 	end
 	local function speed(state: any): number
 		return math.sqrt(state.VX ^ 2 + state.VZ ^ 2)
@@ -59,15 +60,14 @@ return function(test)
 
 	test("no cell can leave the arena, whatever its size and direction", function()
 		for _, mass in { Config.Cell.StartMass, 500, Config.Cell.MaxMass } do
-			local limit = Config.Arena.Radius - CellMath.radius(mass)
 			for degrees = 0, 350, 10 do
 				local state = motion(0, 0, mass)
 				local x, z = math.cos(math.rad(degrees)), math.sin(math.rad(degrees))
 				for _ = 1, 2400 do
 					CellMotion.step(state, x, z, DT)
-					check.that(distance(state) <= limit + 1e-6, `mass {mass} left the arena`)
+					check.that(reach(state) <= Config.Arena.Radius + 1e-6, `mass {mass} left the arena`)
 				end
-				check.near(distance(state), limit, 0.01, `mass {mass} at the border`)
+				check.near(reach(state), Config.Arena.Radius, 0.01, `mass {mass} at the border`)
 			end
 		end
 	end)
@@ -84,6 +84,17 @@ return function(test)
 		local state = motion(Config.Arena.Radius - CellMath.radius(20), 0)
 		state.Mass = 2000
 		CellMotion.step(state, 0, 0, DT)
-		check.near(distance(state), Config.Arena.Radius - CellMath.radius(2000), 1e-6)
+		check.near(reach(state), Config.Arena.Radius, 1e-6)
+	end)
+
+	test("a big cell loses mass little by little and a new one never does", function()
+		local big, new = motion(0, 0, Config.Cell.StartMass + 1000), motion(0, 0)
+		for _ = 1, 60 / DT do
+			CellMotion.step(big, 0, 0, DT)
+			CellMotion.step(new, 0, 0, DT)
+		end
+		local expected = 1000 * math.exp(-Config.Cell.DecayRate * 60)
+		check.near(big.Mass - Config.Cell.StartMass, expected, 0.1, "what is left after a minute")
+		check.equal(new.Mass, Config.Cell.StartMass)
 	end)
 end

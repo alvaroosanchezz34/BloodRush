@@ -8,6 +8,9 @@
 	  - Predictor simulates those ticks and replays them when a snapshot disagrees.
 	  - The difference caused by a correction becomes an offset that fades out, so the
 	    cell never jumps on screen.
+
+	Eating is not predicted: only the server changes the mass, and the next snapshot brings
+	it. The replay then puts the cell where it should be with its new speed.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,7 +37,7 @@ export type PredictedCell = typeof(setmetatable(
 		VX: number,
 		VZ: number,
 		Mass: number,
-		Corrections: number, -- since the cell was created
+		Corrections: number, -- times that it was in the wrong place
 		Restarts: number,
 		Clock: TickClock.TickClock,
 		_predictor: Predictor.Predictor,
@@ -73,6 +76,12 @@ end
 -- Newest simulated tick.
 function PredictedCell.Tick(self: PredictedCell): number
 	return self._predictor.Tick
+end
+
+-- Where the newest simulated tick leaves the cell: the place where the server will have it.
+function PredictedCell.Newest(self: PredictedCell): (number, number)
+	local x, z = self._predictor:Sample(1)
+	return x, z
 end
 
 -- Reads the simulated position, plus what remains of the last correction.
@@ -128,8 +137,15 @@ function PredictedCell.OnSnapshot(
 		self:_smoothly(function()
 			self:_start(tick, state, self.Clock.Distance or guess)
 		end)
-	elseif self._predictor:Differs(tick, state) then
+		return
+	end
+
+	local fed = self._predictor:HasOtherMass(tick, state)
+	local misplaced = self._predictor:IsMisplaced(tick, state)
+	if misplaced and not fed then
 		self.Corrections += 1
+	end
+	if misplaced or fed then
 		self:_smoothly(function()
 			self._predictor:Replay(tick, state)
 		end)

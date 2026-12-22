@@ -15,6 +15,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 local NET = Config.Net
 local SMOOTHING = 0.15 -- weight of each new measurement
+local SETTLE_TICKS = 8 -- after a start, for what was sent before it to finish arriving
 local MAX_STEPS = NET.MaxInputLead -- older inputs would reach the server too late anyway
 
 local TickClock = {}
@@ -59,9 +60,9 @@ end
 -- Takes the lead reported by the snapshot of `serverTick`, received while the client was
 -- `distance` ticks ahead of it. Returns false when the clock has to be restarted.
 function TickClock.Feedback(self: TickClock, serverTick: number, distance: number, lead: number?): boolean
-	-- Until the server reaches the first tick of this run, the lead it reports belongs to
-	-- inputs sent before the clock was started.
-	if lead == nil or serverTick < self._startTick then
+	-- Until the server has gone past the first tick of this run, the lead that it reports
+	-- can belong to inputs sent before the clock was started.
+	if lead == nil or serverTick < self._startTick + SETTLE_TICKS then
 		return true
 	end
 	local late = NET.TargetInputLead - lead

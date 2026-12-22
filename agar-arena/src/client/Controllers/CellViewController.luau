@@ -12,7 +12,7 @@ local CellView = require(script.Parent.Parent.View.CellView)
 local CameraController = require(script.Parent.CameraController)
 local WorldController = require(script.Parent.WorldController)
 
-local HALO_HEIGHT = ArenaBlueprint.CLEAR_HEIGHT
+local HALO_HEIGHT = ArenaBlueprint.LEVEL -- just over the food
 
 -- Distance between layers: the least that the depth buffer can tell apart, which grows
 -- with the square of the distance to the camera.
@@ -44,6 +44,7 @@ local pool: { CellView.CellView } = {}
 local CellViewController = {
 	Priority = 40,
 	Folder = folder,
+	Top = HALO_HEIGHT, -- first height over the floor that is above every cell
 }
 
 local function takeView(cell: WorldController.Cell): CellView.CellView
@@ -85,7 +86,7 @@ function CellViewController.Init(_self: any)
 	WorldController.CellRemoved:Connect(onCellRemoved)
 end
 
-function CellViewController.Update(_self: any, dt: number)
+function CellViewController.Update(self: any, dt: number)
 	for index = #views, 1, -1 do
 		local view = views[index]
 		if not view:Animate(dt) then
@@ -110,6 +111,7 @@ function CellViewController.Update(_self: any, dt: number)
 	for index, view in views do
 		view:Draw(frame, HALO_HEIGHT + (1 + (index - 1) * CellView.STEPS) * frame.Step)
 	end
+	self.Top = HALO_HEIGHT + (1 + #views * CellView.STEPS) * frame.Step
 	Workspace:BulkMoveTo(frame.Parts, frame.Places, Enum.BulkMoveMode.FireCFrameChanged)
 end
 

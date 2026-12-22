@@ -20,7 +20,10 @@ return function(test)
 	-- Validates the shipped configuration with one value replaced.
 	local function problemsWith(path: string, value: any): string
 		local config = clone(Config)
-		local keys = string.split(path, ".")
+		local keys = {} :: { any }
+		for index, key in string.split(path, ".") do
+			keys[index] = tonumber(key) or key
+		end
 		local parent = config
 		for index = 1, #keys - 1 do
 			parent = parent[keys[index]]
@@ -42,6 +45,9 @@ return function(test)
 			Config.Arena.Grid.Spacing = 1
 		end)
 		check.throws(function()
+			Config.Food.Kinds[1].Mass = 1000
+		end)
+		check.throws(function()
 			Config.Theme.Cells[1] = nil
 		end)
 	end)
@@ -52,14 +58,20 @@ return function(test)
 			{ "Arena.Radius", "600" },
 			{ "Arena.Border.Segments", 60.5 },
 			{ "Cell.BaseSpeed", 0 / 0 },
+			{ "Cell.DecayRate", 0.5 },
+			{ "Food.Count", 1800.5 },
+			{ "Food.Attempts", 0 },
+			{ "Food.Kinds[1].Mass", 0, "Food.Kinds.1.Mass" },
+			{ "Food.Kinds[2].Radius", 0, "Food.Kinds.2.Radius" },
+			{ "Theme.Food[3]", {}, "Theme.Food.3" },
 			{ "Net.TickRate", 0 },
 			{ "Camera.FieldOfView", 180 },
 			{ "Input.Joystick.Deadzone", 1 },
 		}
 		for _, case in cases do
-			local path, value = case[1], case[2]
-			local problems = problemsWith(path :: string, value)
-			check.that(string.find(problems, path :: string, 1, true), `{path} = {value} was not reported`)
+			local name, value = case[1] :: string, case[2]
+			local problems = problemsWith((case[3] or name) :: string, value)
+			check.that(string.find(problems, name, 1, true), `{name} = {value} was not reported`)
 		end
 	end)
 
@@ -69,6 +81,8 @@ return function(test)
 			{ "Cell.StartMass", 20000 }, -- above MaxMass
 			{ "Cell.MaxMass", 1000000 }, -- does not fit in the arena
 			{ "Cell.Spawn.BorderMargin", 599 }, -- nowhere to appear
+			{ "Food.MinGap", 3 }, -- the biggest pellets would overlap
+			{ "Food.Kinds.1.Share", 0.5 }, -- the shares do not add up to 1
 			{ "Game.MaxPlayers", 150 }, -- does not fit in a packet
 			{ "Net.InterpolationDelay", 1 }, -- shorter than the time between snapshots
 			{ "Net.TargetInputLead", 7 }, -- would restart the clock all the time

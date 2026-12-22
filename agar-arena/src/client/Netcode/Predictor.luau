@@ -15,7 +15,7 @@ local CellMotion = require(Shared.Simulation.CellMotion)
 local SIZE = 128 -- ticks remembered, more than four seconds
 local TICK_SECONDS = 1 / Config.Net.TickRate
 local TOLERANCE = Config.Net.CorrectionTolerance
-local MASS_TOLERANCE = 1e-4 -- relative; masses travel as 32-bit floats
+local MASS_TOLERANCE = 1e-6 -- relative; masses travel as 32-bit floats
 
 type Motion = CellMotion.Motion
 type Entry = {
@@ -116,11 +116,15 @@ function Predictor.FastForward(self: Predictor, tick: number, inputX: number, in
 	end
 end
 
--- True when the server's state for `tick` is not the predicted one. Requires Has(tick).
-function Predictor.Differs(self: Predictor, tick: number, state: Motion): boolean
+-- True when the server has the cell in another place on `tick`. Requires Has(tick).
+function Predictor.IsMisplaced(self: Predictor, tick: number, state: Motion): boolean
 	local predicted = self:_entry(tick).State
-	local distance = math.sqrt((predicted.X - state.X) ^ 2 + (predicted.Z - state.Z) ^ 2)
-	return distance > TOLERANCE or math.abs(predicted.Mass - state.Mass) > MASS_TOLERANCE * state.Mass
+	return math.sqrt((predicted.X - state.X) ^ 2 + (predicted.Z - state.Z) ^ 2) > TOLERANCE
+end
+
+-- True when the server has another mass for the cell on `tick`. Requires Has(tick).
+function Predictor.HasOtherMass(self: Predictor, tick: number, state: Motion): boolean
+	return math.abs(self:_entry(tick).State.Mass - state.Mass) > MASS_TOLERANCE * state.Mass
 end
 
 -- Replaces the state of `tick` and simulates every tick since then again.

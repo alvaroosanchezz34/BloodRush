@@ -71,6 +71,15 @@ local function close(player: Player)
 	end
 end
 
+-- Sends a WorldEvent to every client that is ready for it.
+function PlayerService.Announce(_self: any, kind: string, payload: any)
+	for player, session in sessions do
+		if session.Ready then
+			Shared.Remotes.WorldEvent:FireClient(player, kind, payload)
+		end
+	end
+end
+
 function PlayerService.Init(_self: any)
 	Players.PlayerAdded:Connect(open)
 	Players.PlayerRemoving:Connect(close)

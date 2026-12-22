@@ -233,7 +233,10 @@ local function installHooks()
 	roblox.implementMethod("Workspace", "BulkMoveTo", function(_: any, parts: { any }, places: { any }, mode: any)
 		assert(#parts == #places, "BulkMoveTo needs as many CFrames as parts")
 		assert(mode == roblox.Enum.BulkMoveMode.FireCFrameChanged)
+		local seen = {}
 		for index, part in parts do
+			assert(not seen[part], "BulkMoveTo received the same part twice")
+			seen[part] = true
 			part.CFrame = places[index]
 		end
 	end)
@@ -349,6 +352,14 @@ end
 local Machine = {}
 Machine.__index = Machine
 
+-- Replaces Config.Food.Count in a copy of the place.
+local function setPellets(place: any, count: number)
+	local module = place:GetService("ReplicatedStorage").Shared.Config.Food
+	local source, changes = string.gsub(module.Source, "Count = %d+", `Count = {count}`)
+	assert(changes == 1, "Config.Food.Count was not found")
+	module.Source = source
+end
+
 local function newMachine(kind: string, place: string)
 	local machine = setmetatable({
 		Kind = kind,
@@ -363,6 +374,9 @@ local function newMachine(kind: string, place: string)
 		_inbox = {}, -- network events waiting for the next frame
 	}, Machine)
 	current._machines[machine.Game] = machine
+	if current._pellets then
+		setPellets(machine.Game, current._pellets)
+	end
 	machine._environment = environmentFor(machine)
 	return machine
 end
@@ -509,7 +523,11 @@ end
 
 -- The engine -----------------------------------------------------------------
 
-export type Options = { Seed: number?, Studio: boolean? }
+export type Options = {
+	Seed: number?,
+	Studio: boolean?,
+	Pellets: number?, -- instead of the ones in the configuration; 0 to test only the movement
+}
 
 function Engine.new(options: Options?): any
 	local settings = options or {} :: Options
@@ -521,6 +539,7 @@ function Engine.new(options: Options?): any
 		Server = nil :: any,
 		Clients = {},
 		_place = placeContents,
+		_pellets = settings.Pellets,
 		_seed = settings.Seed or 1,
 		_queue = {}, -- pending callbacks, the next one last
 		_signals = {},

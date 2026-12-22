@@ -21,6 +21,9 @@ local WorldController = require(script.Parent.WorldController)
 
 local FADE_SECONDS = 0.35
 local HINT_SECONDS = 6
+local FLASH_SECONDS = 0.4 -- the mass lights up for this long when it grows
+
+local UI = Config.Theme.Ui
 
 -- Parts of the Roblox interface that mean nothing in this game.
 local HIDDEN_CORE_GUI = {
@@ -44,6 +47,7 @@ local HudController = {
 	Priority = 50,
 	_hintTime = 0, -- seconds the hint has left on screen
 	_shownMass = -1,
+	_flash = 0, -- from 1 to 0 after growing
 	_screenSize = Vector2.zero,
 }
 
@@ -110,8 +114,13 @@ function HudController.Update(self: any, dt: number)
 	if WorldController.Own then
 		local current = math.round(WorldController.Prediction.Mass)
 		if current ~= self._shownMass then
+			self._flash = if current > self._shownMass then 1 else self._flash
 			self._shownMass = current
 			view.MassValue.Text = tostring(current)
+		end
+		if self._flash > 0 then
+			self._flash = math.max(self._flash - dt / FLASH_SECONDS, 0)
+			view.MassValue.TextColor3 = UI.Text:Lerp(UI.AccentStart, self._flash)
 		end
 		if self._hintTime > 0 then
 			self._hintTime -= dt

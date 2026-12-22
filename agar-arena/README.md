@@ -2,13 +2,14 @@
 
 A competitive multiplayer survival game for Roblox: you are a cell, you grow by eating, you absorb smaller players and you fight to rule a circular arena. Built with Luau and Rojo, in independent phases.
 
-**Status:** phase 1 (foundations) is complete and waiting for validation in Roblox Studio. See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status:** phase 2 (food and growth) is complete and waiting for validation in Roblox Studio. Phase 1 (foundations) is validated. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 This folder is a complete project of its own. It shares the repository with another game but no code with it, and can be moved to its own repository as it is.
 
 ## What works today
 
 - A circular arena, 1200 studs wide, with a top-down camera that follows the cell and zooms out as it grows.
+- 1800 lights to eat, of three sizes. Eating makes the cell bigger and slower, and big cells lose mass slowly.
 - Cells controlled with the mouse, or with a joystick that appears under the finger on touch screens.
 - A server that decides everything that matters: clients only send the direction they want to go.
 - Immediate, smooth movement in spite of network delay.
@@ -51,14 +52,14 @@ In Visual Studio Code open this folder, not its parent, so that the settings and
 
 ## Tuning
 
-Every value is in `src/shared/Config`, one file per topic: `Arena`, `Cell`, `Camera`, `Input`, `Net`, `Theme`, `Text` and `Game`. They are frozen at runtime and checked when the server starts; a wrong value stops it with a message that names the value.
+Every value is in `src/shared/Config`, one file per topic: `Arena`, `Cell`, `Food`, `Camera`, `Input`, `Net`, `Theme`, `Text` and `Game`. They are frozen at runtime and checked when the server starts; a wrong value stops it with a message that names the value.
 
 ## Layout
 
 | Path | In Roblox | Contents |
 |---|---|---|
 | `src/shared` | `ReplicatedStorage.Shared` | Configuration, simulation rules, packet formats, remotes, utilities |
-| `src/server` | `ServerScriptService.Server` | `World` (pure logic) and `Services` (players, clock, spawning) |
+| `src/server` | `ServerScriptService.Server` | `World` (pure logic) and `Services` (players, clock, spawning, food) |
 | `src/client` | `StarterPlayerScripts.Client` | `Controllers`, `Netcode`, `Input` and `View` |
 | `tests` | not included | Specs and a stand-in for Roblox that runs the real scripts |
 | `docs` | not included | [Architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md), [testing](docs/TESTING.md), [roadmap](docs/ROADMAP.md) |
@@ -69,4 +70,4 @@ Every value is in `src/shared/Config`, one file per topic: `Arena`, `Cell`, `Cam
 ./scripts/check.sh
 ```
 
-It checks format, lint, build and the specs in about 15 seconds. On Windows, run it from Git Bash.
+It checks format, lint, build and the specs in about 20 seconds. On Windows, run it from Git Bash.

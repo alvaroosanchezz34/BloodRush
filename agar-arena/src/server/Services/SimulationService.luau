@@ -16,6 +16,7 @@ local Config = require(Shared.Config)
 local InputCodec = require(Shared.Net.InputCodec)
 local SnapshotCodec = require(Shared.Net.SnapshotCodec)
 local RateLimiter = require(Shared.Util.RateLimiter)
+local Signal = require(Shared.Util.Signal)
 local Remotes = Shared.Remotes
 
 local ArenaWorld = require(script.Parent.Parent.World.ArenaWorld)
@@ -24,12 +25,16 @@ local PlayerService = require(script.Parent.PlayerService)
 local NET = Config.Net
 local TICK_SECONDS = 1 / NET.TickRate
 
-local world = ArenaWorld.new()
+local generator = Random.new()
+local world = ArenaWorld.new(function()
+	return generator:NextNumber()
+end)
 local inputLimiter = RateLimiter.new(NET.RateLimits.PlayerInput.Rate, NET.RateLimits.PlayerInput.Burst)
 
 local SimulationService = {
 	Priority = 20,
 	World = world,
+	SnapshotSent = Signal.new(), -- every client has been told about World.Tick
 }
 
 local function onInput(player: Player, payload: unknown)
@@ -64,6 +69,7 @@ local function broadcast()
 			Remotes.Snapshot:FireClient(player, packet)
 		end
 	end
+	SimulationService.SnapshotSent:Fire()
 end
 
 function SimulationService.Init(_self: any)

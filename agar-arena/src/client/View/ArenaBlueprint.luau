@@ -5,7 +5,9 @@
 	whole arena is about 400 parts that never move, whatever happens in it.
 
 	Pieces are stacked in levels a fixed distance apart, so two of them never share the
-	same height where they overlap (that would flicker).
+	same height where they overlap (that would flicker). All of them are under level 0, the
+	playing surface: the camera has perspective, and what is higher or lower than that
+	surface looks out of place towards the edges of the screen.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,7 +20,8 @@ local RADIUS = ARENA.Radius
 
 local LEVEL = 0.15 -- studs between levels
 local MAX_PART_SIZE = 2048 -- Roblox limit per axis
-local BACKDROP_LEVEL = -40
+local FLOOR_LEVEL = -(ARENA.Bands + 5)
+local BACKDROP_LEVEL = FLOOR_LEVEL - 40
 local GLOW_WIDTH = 210 -- how far the glow reaches outside the ring
 local GLOW_STEPS = 16
 
@@ -27,7 +30,7 @@ export type Piece = {
 	Round: boolean, -- a disc of diameter SizeX, or a box
 	X: number,
 	Z: number,
-	Level: number, -- height of the upper face, in levels over the floor
+	Level: number, -- height of the upper face, in levels
 	SizeX: number,
 	SizeZ: number,
 	Angle: number, -- around the vertical axis, in radians
@@ -37,8 +40,6 @@ export type Piece = {
 
 local ArenaBlueprint = {
 	LEVEL = LEVEL,
-	-- First height, in studs over the floor, that is above every piece.
-	CLEAR_HEIGHT = (ARENA.Bands + 5) * LEVEL,
 }
 
 local function disc(name: string, radius: number, level: number, color: Color3): Piece
@@ -105,24 +106,25 @@ end
 
 local function addFloor(pieces: { Piece })
 	-- The floor continues a little under the ring to leave no gap.
-	table.insert(pieces, disc("Floor", RADIUS + ARENA.Border.Width * 0.7, 0, COLORS.FloorEdge))
+	table.insert(pieces, disc("Floor", RADIUS + ARENA.Border.Width * 0.7, FLOOR_LEVEL, COLORS.FloorEdge))
 	for band = 1, ARENA.Bands do
 		local radius = RADIUS * (1 - band / (ARENA.Bands + 1))
 		local color = COLORS.FloorEdge:Lerp(COLORS.FloorCenter, band / ARENA.Bands)
-		table.insert(pieces, disc("Band", radius, band, color))
+		table.insert(pieces, disc("Band", radius, FLOOR_LEVEL + band, color))
 	end
 end
 
 local function addGrid(pieces: { Piece })
 	local grid = ARENA.Grid
 	local last = math.ceil(RADIUS / grid.Spacing) - 1
+	local reach = RADIUS + ARENA.Border.Width / 2 -- the ring hides the ends
 	for line = -last, last do
 		local offset = line * grid.Spacing
-		local length = 2 * math.sqrt(RADIUS * RADIUS - offset * offset)
+		local length = 2 * math.sqrt(reach * reach - offset * offset)
 		local major = line % grid.MajorEvery == 0
 		local name = if major then "MajorLine" else "Line"
 		local width = if major then grid.MajorLineWidth else grid.LineWidth
-		local level = ARENA.Bands + (if major then 2 else 1)
+		local level = if major then -3 else -4
 		local color = if major then COLORS.MajorGridLine else COLORS.GridLine
 		table.insert(pieces, box(name, offset, 0, level, width, length, color))
 		table.insert(pieces, box(name, 0, offset, level, length, width, color))
@@ -131,9 +133,8 @@ end
 
 local function addCenter(pieces: { Piece })
 	local radius = ARENA.Grid.Spacing * 0.6
-	local level = ARENA.Bands + 3
-	table.insert(pieces, disc("CenterRing", radius, level, COLORS.MajorGridLine))
-	table.insert(pieces, disc("CenterFill", radius - ARENA.Grid.MajorLineWidth, level + 1, COLORS.FloorCenter))
+	table.insert(pieces, disc("CenterRing", radius, -2, COLORS.MajorGridLine))
+	table.insert(pieces, disc("CenterFill", radius - ARENA.Grid.MajorLineWidth, -1, COLORS.FloorCenter))
 end
 
 local function addBorder(pieces: { Piece })
@@ -145,7 +146,7 @@ local function addBorder(pieces: { Piece })
 	for index = 1, border.Segments do
 		local angle = index * step
 		-- Neighbours overlap on the inside, so they alternate between two heights.
-		local level = 1 + index % 2 * 0.25
+		local level = -1 + index % 2 * 0.25
 		local piece = box(
 			"Border",
 			middle * math.cos(angle),

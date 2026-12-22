@@ -30,6 +30,11 @@ function CameraMath.altitude(viewHeight: number, aspect: number): number
 	return viewHeight * math.min(1, CAMERA.ReferenceAspect / aspect) / (2 * HALF_FOV_TANGENT)
 end
 
+-- The opposite: studs visible from top to bottom of the screen from this height.
+function CameraMath.visibleHeight(altitude: number): number
+	return altitude * 2 * HALF_FOV_TANGENT
+end
+
 function CameraMath.cframe(x: number, z: number, altitude: number): CFrame
 	return CFrame.new(x, FLOOR_Y + altitude, z) * LOOK_DOWN
 end

@@ -5,7 +5,7 @@
 	and who owns them.
 
 	WorldEvent (server -> client) is a single reliable remote, so its messages always
-	arrive in order:
+	arrive in order. The ones sent from here (FoodService has its own):
 	  "State", { CellInfo }   every cell at the moment the client became ready
 	  "Added", CellInfo
 	  "Removed", id
@@ -59,14 +59,6 @@ local function describe(session: Session, id: number): CellInfo
 	}
 end
 
-local function announce(kind: string, payload: any)
-	for player, session in PlayerService.Sessions do
-		if session.Ready then
-			Remotes.WorldEvent:FireClient(player, kind, payload)
-		end
-	end
-end
-
 local function sendState(session: Session)
 	local infos: { CellInfo } = {}
 	for _, other in PlayerService.Sessions do
@@ -83,11 +75,11 @@ function SpawnService.Spawn(_self: any, session: Session)
 		return
 	end
 	local mass = Config.Cell.StartMass
-	local x, z = SpawnPlanner.find(world.Cells :: { any }, CellMath.radius(mass), random)
+	local x, z = SpawnPlanner.forCell(world.Cells :: { any }, CellMath.radius(mass), random)
 	local cell = world:AddCell(session.Player.UserId, x, z, mass)
 	session.Cell = cell
 	session.Inputs = InputBuffer.new(world.Tick)
-	announce("Added", describe(session, cell.Id))
+	PlayerService:Announce("Added", describe(session, cell.Id))
 	log:info(string.format("%s spawned at (%.0f, %.0f)", session.Player.Name, x, z))
 end
 
@@ -98,7 +90,7 @@ function SpawnService.Despawn(_self: any, session: Session)
 		world:RemoveCell(cell)
 		session.Cell = nil
 		session.Inputs = nil
-		announce("Removed", cell.Id)
+		PlayerService:Announce("Removed", cell.Id)
 	end
 end
 

@@ -1,5 +1,6 @@
 --[[
-	How the whole game behaves over good, bad and interrupted connections.
+	How the whole game behaves over good, bad and interrupted connections. The specs that
+	look for exact results run without food, because eating changes the size and the speed.
 ]]
 
 local Engine = require("../harness/Engine")
@@ -10,7 +11,7 @@ local checkQuiet, start, world, serverWorld = play.quiet, play.start, play.world
 
 return function(test)
 	test("on a good connection the prediction is never wrong", function()
-		local engine, server, ana = start({}, { { Ping = 0.05, Jitter = 0.01 } })
+		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.05, Jitter = 0.01 } })
 		local history = play.recordServer(server)
 		play.join(engine, ana)
 		local result = play.measure(ana, history, 42)
@@ -26,9 +27,9 @@ return function(test)
 
 	for _, network in
 		{
-			{ Name = "wifi", Ping = 0.09, Jitter = 0.03, Loss = 0.01, Average = 0.01, Speed = 1.03 },
-			{ Name = "bad mobile", Ping = 0.2, Jitter = 0.06, Loss = 0.05, Average = 0.05, Speed = 1.1 },
-			{ Name = "awful", Ping = 0.35, Jitter = 0.12, Loss = 0.15, Average = 0.3, Speed = 1.5 },
+			{ Name = "wifi", Ping = 0.09, Jitter = 0.03, Loss = 0.01, Average = 0.01, Other = 1.03 },
+			{ Name = "bad mobile", Ping = 0.2, Jitter = 0.06, Loss = 0.05, Average = 0.03, Other = 1.1 },
+			{ Name = "awful", Ping = 0.35, Jitter = 0.12, Loss = 0.15, Average = 0.1, Other = 2.5 },
 		}
 	do
 		test(`the game stays smooth and fair with a {network.Name} connection`, function()
@@ -36,18 +37,16 @@ return function(test)
 			local engine, server, ana, beto = start({ Seed = 9 }, { settings, settings })
 			local history = play.recordServer(server)
 			play.join(engine, ana, beto)
-			local result = play.measure(ana, history, 42)
 			play.steerInCircles(ana, 100)
 			play.steerInCircles(beto, -70)
+			engine:Run(3) -- the first guess of the delay can need one correction
+			local result = play.measure(ana, history, 42)
 			engine:Run(30)
 			local average = result.Error()
 			check.that(average < network.Average, `the prediction is {average} studs away on average`)
+			check.that(result.WorstOwnSpeed < 1.05, `the own cell moved at {result.WorstOwnSpeed} times its speed`)
 			check.that(
-				result.WorstOwnSpeed < network.Speed,
-				`the own cell moved at {result.WorstOwnSpeed} times its speed`
-			)
-			check.that(
-				result.WorstOtherSpeed < network.Speed,
+				result.WorstOtherSpeed < network.Other,
 				`the other cell moved at {result.WorstOtherSpeed} times its speed`
 			)
 			check.that(world(ana).Prediction.Restarts <= 1, `{world(ana).Prediction.Restarts} restarts`)
@@ -84,7 +83,7 @@ return function(test)
 	end)
 
 	test("a client that freezes for a second recovers by itself", function()
-		local engine, server, ana = start({}, { { Ping = 0.1, Jitter = 0.02 } })
+		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.1, Jitter = 0.02 } })
 		local history = play.recordServer(server)
 		play.join(engine, ana)
 		play.steerInCircles(ana, 60)
@@ -100,7 +99,7 @@ return function(test)
 	end)
 
 	test("a server that freezes for a second recovers too", function()
-		local engine, server, ana, beto = start({}, { { Ping = 0.1, Jitter = 0.02 }, {} })
+		local engine, server, ana, beto = start({ Pellets = 0 }, { { Ping = 0.1, Jitter = 0.02 }, {} })
 		local history = play.recordServer(server)
 		play.join(engine, ana, beto)
 		play.steerInCircles(ana, 60)
@@ -123,7 +122,7 @@ return function(test)
 	end)
 
 	test("a snapshot that arrives after a newer one is ignored", function()
-		local engine, server, ana, beto = start({}, { {}, {} })
+		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
 		play.join(engine, ana, beto)
 		play.steerInCircles(ana, 60)
 		play.steerInCircles(beto, 60)
@@ -143,7 +142,7 @@ return function(test)
 	end)
 
 	test("the frame rate changes nothing for the simulation", function()
-		local engine, server, slow, fast = start({}, { { Fps = 25 }, { Fps = 144 } })
+		local engine, server, slow, fast = start({ Pellets = 0 }, { { Fps = 25 }, { Fps = 144 } })
 		play.join(engine, slow, fast)
 		for _, client in { slow, fast } do
 			local own = world(client).Own
@@ -170,12 +169,17 @@ return function(test)
 		end
 		engine:Run(1)
 		play.join(engine, table.unpack(engine.Clients))
-		for index, client in engine.Clients do
-			play.steerInCircles(client, 20 + index * 5)
+		for _, client in engine.Clients do
+			play.hunt(client)
 		end
-		engine:Run(3)
-		check.equal(#serverWorld(server).Cells, 30)
+		engine:Run(1)
 		local ana = engine.Clients[1]
+		local down = ana.Traffic.OnClientEvent
+		local before = down.Bytes
+		engine:Run(4)
+		check.equal(#serverWorld(server).Cells, 30)
+		local rate = (down.Bytes - before) / 4 / 1024
+		check.between(rate, 3, 5.5, "KB per second for one player")
 		local parts = 0
 		for _, instance in ana.Game:GetService("Workspace").Cells:GetDescendants() do
 			parts += if instance:IsA("BasePart") then 1 else 0

@@ -25,3 +25,17 @@ Each entry says what was decided, why, and what it costs.
 **11. Tests run the real scripts.** `tests/harness/Engine.luau` emulates the part of Roblox that the game uses: instances, remotes with delay, jitter and loss, frames and input. The specs start a server and several clients in one process. It must be extended when the game uses a new part of the API, and it does not replace a test in Studio.
 
 **12. Development keys go through the server.** L, K and R ask the server to change the mass or respawn, so what is seen is the real path. The remote is destroyed when the game does not run in Studio.
+
+**13. All the food is sent once, then only the bites.** The roadmap proposed sending only the food close to each player. Measured, the whole list takes 7 KB when joining and the bites of 30 players take half a kilobyte per second, so an area of interest would save little and would bring problems: remembering what each client knows, and food that shows up late at the edges of the screen. The price is that a modified client can know where all the food is.
+
+**14. A pellet is only a number.** Its kind, mass and colour depend on its number, so the arena always has the same proportion of each kind and there is nothing to send but the place. The price is that a rule such as "richer food in the centre" would need another design.
+
+**15. Own bites are anticipated, the mass is not.** The pellet goes away at once for who eats it, because waiting would be noticed. The mass waits for the server: if two cells compete for the same pellet, a predicted mass would go up and then down. The delay is one round trip, and it is hard to notice: a small pellet makes a new cell only 2 % wider, and a big cell even less.
+
+**16. Only the food on screen has parts.** 1800 parts would be a waste on a phone that shows 60. The arena is divided into squares of 50 studs; the ones that come into view take parts from a pool, and the ones that leave give them back. Parts that are not in use wait far away instead of leaving the Workspace, which is more expensive.
+
+**17. The food lies on the playing surface and the scenery below it.** With perspective, what is at another height looks displaced towards the edges of the screen, and correcting it would mean moving every pellet on every frame. At exactly that height there is nothing to correct, and food costs nothing while it is still.
+
+**18. Big cells lose mass slowly.** 0.2 % per second of what exceeds the starting mass, so staying big requires eating and a new player loses nothing. It is part of `CellMotion`, so the client predicts it.
+
+**19. The input clock waits after a start.** When `TickClock` restarts, inputs sent before are still arriving, and measuring them made it restart several times in a row on very bad connections. It ignores the first 8 ticks after each start.

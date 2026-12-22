@@ -42,6 +42,14 @@ return {
 		rgb(122, 107, 255), -- indigo
 	},
 
+	-- Food, one list of colours for each of Config.Food.Kinds: the colour tells how much a
+	-- pellet feeds.
+	Food = {
+		{ rgb(94, 220, 255), rgb(112, 152, 255), rgb(172, 128, 255) },
+		{ rgb(255, 122, 196), rgb(88, 236, 168) },
+		{ rgb(255, 206, 84) },
+	},
+
 	-- Proportions of a cell, as fractions of its radius.
 	CellStyle = {
 		Halo = 1.17,

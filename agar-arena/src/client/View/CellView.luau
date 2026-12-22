@@ -17,6 +17,7 @@ local CellMath = require(Shared.Simulation.CellMath)
 
 local Parts = require(script.Parent.Parts)
 local create = require(script.Parent.create)
+local popIn = require(script.Parent.popIn)
 
 local THEME = Config.Theme
 local STYLE = THEME.CellStyle
@@ -185,19 +186,13 @@ function CellView.SetParent(self: CellView, parent: Instance?)
 	self._container.Parent = parent
 end
 
--- Overshoots a little before settling, for a lively appearance.
-local function appearScale(progress: number): number
-	local rest = math.min(progress, 1) - 1
-	return 1 + 2.4 * rest ^ 3 + 1.4 * rest ^ 2
-end
-
 -- Advances the animations. Returns false once the cell has completely vanished.
 function CellView.Animate(self: CellView, dt: number): boolean
 	local subject = self._subject
 	self._age += dt
 	self._bodyRadius += (subject.Radius - self._bodyRadius) * (1 - math.exp(-GROWTH_RATE * dt))
 
-	local scale = appearScale(self._age / APPEAR_SECONDS)
+	local scale = popIn(self._age / APPEAR_SECONDS)
 	if self._vanishing then
 		self._vanishing += dt
 		scale *= math.max(1 - self._vanishing / VANISH_SECONDS, 0)

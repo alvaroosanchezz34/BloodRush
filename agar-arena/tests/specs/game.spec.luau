@@ -16,9 +16,9 @@ return function(test)
 	test("server and clients start without errors or warnings", function()
 		local engine, server, ana, beto = start({}, { {}, {} })
 		checkQuiet(engine)
-		check.that(string.find(server.Output[2].Text, "4/4 modules running", 1, true), server.Output[2].Text)
+		check.that(string.find(server.Output[2].Text, "5/5 modules running", 1, true), server.Output[2].Text)
 		for _, client in { ana, beto } do
-			check.that(string.find(client.Output[1].Text, "7/7 modules running", 1, true), client.Output[1].Text)
+			check.that(string.find(client.Output[1].Text, "9/9 modules running", 1, true), client.Output[1].Text)
 			check.equal(world(client).Joined, true)
 		end
 	end)
@@ -34,7 +34,7 @@ return function(test)
 	end)
 
 	test("the player starts at the menu and appears when pressing play", function()
-		local engine, server, ana = start({}, { { Ping = 0.1 } })
+		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.1 } })
 		local hud = ana.Player.PlayerGui.Hud.Canvas
 		check.equal(hud.Menu.Visible, true, "menu")
 		check.equal(hud.Mass.Visible, false, "mass")
@@ -58,8 +58,8 @@ return function(test)
 		check.equal(ana.Player.PlayerGui.Hud.Canvas.Menu.Play.TextLabel.Text, "JUGAR")
 		check.equal(beto.Player.PlayerGui.Hud.Canvas.Menu.Play.TextLabel.Text, "PLAY")
 		play.join(engine, ana, beto)
-		check.equal(ana.Player.PlayerGui.Hud.Canvas.Hint.Text, "Mueve el ratón para dirigir tu célula")
-		check.equal(beto.Player.PlayerGui.Hud.Canvas.Hint.Text, "Drag your finger to steer your cell")
+		check.equal(ana.Player.PlayerGui.Hud.Canvas.Hint.Text, "Mueve el ratón y come las luces para crecer")
+		check.equal(beto.Player.PlayerGui.Hud.Canvas.Hint.Text, "Drag your finger and eat the lights to grow")
 	end)
 
 	test("asking to appear many times gives a single cell", function()
@@ -73,7 +73,7 @@ return function(test)
 	end)
 
 	test("the cell follows the cursor at full speed and stops on it", function()
-		local engine, server, ana = start({}, { { Ping = 0.08 } })
+		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.08 } })
 		play.join(engine, ana)
 		local cell = serverWorld(server).Cells[1]
 		local x, z = cell.X, cell.Z
@@ -107,23 +107,29 @@ return function(test)
 	test("nobody crosses the border, on the server or on screen", function()
 		local engine, server, ana = start({}, { { Ping = 0.12 } })
 		play.join(engine, ana)
+		local CellMath = server:Require("Shared/Simulation/CellMath")
 		local own = world(ana).Own
-		local limit = 600 - own.Radius
+		local membrane =
+			ana.Game:GetService("Workspace").Cells:FindFirstChild("Cell Player1"):FindFirstChild("Membrane")
+		local worst = -math.huge
 		ana:OnFrame(function()
-			check.that(math.sqrt(own.X ^ 2 + own.Z ^ 2) <= limit + 0.01, "outside on screen")
+			worst = math.max(worst, math.sqrt(own.X ^ 2 + own.Z ^ 2) + membrane.Size.Y / 2 - 600)
 		end)
 		for degrees = 0, 270, 90 do
 			play.point(ana, degrees)
 			engine:Run(20)
 		end
+		check.that(worst < 0.05, `{worst} studs outside on screen`)
 		local cell = serverWorld(server).Cells[1]
-		check.that(math.sqrt(cell.X ^ 2 + cell.Z ^ 2) <= limit + 1e-6, "outside on the server")
+		check.that(cell.Mass > 21, "the cell has not eaten anything")
+		local reach = math.sqrt(cell.X ^ 2 + cell.Z ^ 2) + CellMath.radius(cell.Mass)
+		check.that(reach <= 600 + 1e-6, "outside on the server")
 		check.equal(world(ana).Prediction.Corrections, 0, "corrections")
 		checkQuiet(engine)
 	end)
 
 	test("a cheating client gains nothing and breaks nothing", function()
-		local engine, server, ana, cheater = start({}, { {}, { Name = "Cheater" } })
+		local engine, server, ana, cheater = start({ Pellets = 0 }, { {}, { Name = "Cheater" } })
 		play.join(engine, ana, cheater)
 		local InputCodec = cheater:Require("Shared/Net/InputCodec")
 		local remotes = cheater:Find("Shared/Remotes")
@@ -236,7 +242,7 @@ return function(test)
 	end)
 
 	test("on a touch screen the cell follows the joystick", function()
-		local engine, server, ana = start({}, { { Touch = true, Screen = Vector2.new(844, 390) } })
+		local engine, server, ana = start({ Pellets = 0 }, { { Touch = true, Screen = Vector2.new(844, 390) } })
 		play.join(engine, ana)
 		local cell = serverWorld(server).Cells[1]
 		local button = ana:Touch(400, 200, true)
@@ -270,7 +276,7 @@ return function(test)
 	end)
 
 	test("a tablet can change between touch and mouse at any moment", function()
-		local engine, server, ana = start({}, { { Touch = true } })
+		local engine, server, ana = start({ Pellets = 0 }, { { Touch = true } })
 		play.join(engine, ana)
 		local cell = serverWorld(server).Cells[1]
 		local toCenter = if cell.X > 0 then -1 else 1
@@ -285,7 +291,7 @@ return function(test)
 	end)
 
 	test("development keys work in Studio and do not exist in live servers", function()
-		local engine, server, ana = start({}, { {} })
+		local engine, server, ana = start({ Pellets = 0 }, { {} })
 		play.join(engine, ana)
 		local altitude = ana:Require("Client/Controllers/CameraController").Altitude
 		for _ = 1, 6 do
@@ -294,9 +300,9 @@ return function(test)
 		end
 		engine:Run(3)
 		local cell = serverWorld(server).Cells[1]
-		check.near(cell.Mass, 20 * 1.5 ^ 6, 0.01)
-		check.near(world(ana).Prediction.Mass, cell.Mass, 0.01, "mass on the client")
-		check.equal(ana.Player.PlayerGui.Hud.Canvas.Mass.Value.Text, "228")
+		check.between(cell.Mass, 20 * 1.5 ^ 6 - 3, 20 * 1.5 ^ 6, "mass, a little of it already lost")
+		check.near(world(ana).Prediction.Mass, cell.Mass, 0.1, "mass on the client")
+		check.near(tonumber(ana.Player.PlayerGui.Hud.Canvas.Mass.Value.Text), cell.Mass, 0.6, "mass on screen")
 		check.that(
 			ana:Require("Client/Controllers/CameraController").Altitude > altitude * 1.3,
 			"the camera did not zoom out"
@@ -314,7 +320,7 @@ return function(test)
 		check.equal(serverWorld(server).Cells[1].Mass, 20, "mass after appearing again")
 		checkQuiet(engine)
 
-		local live, liveServer, beto = start({ Studio = false }, { {} })
+		local live, liveServer, beto = start({ Studio = false, Pellets = 0 }, { {} })
 		play.join(live, beto)
 		beto:Press(KeyCode.L)
 		beto:Find("Shared/Remotes/DevCommand"):FireServer("Grow")
@@ -325,7 +331,7 @@ return function(test)
 	end)
 
 	test("each disc is drawn exactly where the simulation says", function()
-		local engine, _, ana, beto, carla = start({}, { {}, {}, {} })
+		local engine, _, ana, beto, carla = start({ Pellets = 0 }, { {}, {}, {} })
 		play.join(engine, ana, beto, carla)
 		for _ = 1, 9 do
 			beto:Press(KeyCode.L)
@@ -409,7 +415,7 @@ return function(test)
 	end)
 
 	test("cells of the same size keep their drawing order", function()
-		local engine, _, ana = start({}, { {}, {}, {}, {}, {}, {}, {}, {} })
+		local engine, _, ana = start({ Pellets = 0 }, { {}, {}, {}, {}, {}, {}, {}, {} })
 		play.join(engine, table.unpack(engine.Clients))
 		local folder = ana.Game:GetService("Workspace").Cells
 		local heights, frames, swaps = {}, 0, 0

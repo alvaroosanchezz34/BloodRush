@@ -33,9 +33,15 @@ local RULES: { Rule } = {
 	{ Path = "Cell.SpeedExponent", Min = 0, Max = 1 },
 	{ Path = "Cell.MinSpeed", Min = 0.1, Max = 500 },
 	{ Path = "Cell.Response", Min = 0.5, Max = 100 },
+	{ Path = "Cell.DecayRate", Min = 0, Max = 0.1 },
 	{ Path = "Cell.Spawn.ClearDistance", Min = 0, Max = 1000 },
 	{ Path = "Cell.Spawn.BorderMargin", Min = 0, Max = 1000 },
 	{ Path = "Cell.Spawn.Attempts", Min = 1, Max = 200, Integer = true },
+
+	{ Path = "Food.Count", Min = 0, Max = 5000, Integer = true },
+	{ Path = "Food.MinGap", Min = 0, Max = 20 },
+	{ Path = "Food.BorderMargin", Min = 0, Max = 100 },
+	{ Path = "Food.Attempts", Min = 1, Max = 100, Integer = true },
 
 	{ Path = "Net.TickRate", Min = 10, Max = 60, Integer = true },
 	{ Path = "Net.MaxTicksPerFrame", Min = 1, Max = 60, Integer = true },
@@ -127,6 +133,19 @@ local function checkRelations(config: any, check: (condition: boolean, message: 
 	check(input.Joystick.MinRadius <= input.Joystick.MaxRadius, "Input.Joystick.MinRadius must not exceed MaxRadius")
 end
 
+local function checkFood(config: any, check: (condition: boolean, message: string) -> ())
+	local food, looks = config.Food, config.Theme.Food
+	local total = 0
+	for kind, data in food.Kinds do
+		check(data.Mass > 0, `Food.Kinds[{kind}].Mass must be above 0`)
+		check(data.Radius >= 0.1, `Food.Kinds[{kind}].Radius must be at least 0.1`)
+		check(2 * data.Radius <= food.MinGap, `Food.MinGap lets two pellets of kind {kind} overlap`)
+		check(looks[kind] ~= nil and #looks[kind] > 0, `Theme.Food[{kind}] needs at least one colour`)
+		total += data.Share
+	end
+	check(math.abs(total - 1) < 1e-6, `the shares of Food.Kinds add up to {total} instead of 1`)
+end
+
 -- Returns one readable message per problem; an empty list means the configuration is valid.
 function ConfigValidator.validate(config: any): { string }
 	local errors: { string } = {}
@@ -146,6 +165,7 @@ function ConfigValidator.validate(config: any): { string }
 	end
 	if #errors == 0 then
 		checkRelations(config, check)
+		checkFood(config, check)
 	end
 
 	local colors = config.Theme.Cells

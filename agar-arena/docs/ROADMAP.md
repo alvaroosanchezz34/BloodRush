@@ -2,11 +2,11 @@
 
 One phase at a time. A phase is finished when its criteria are met, `./scripts/check.sh` passes and the owner has validated it in Roblox Studio. Only then does the next one start.
 
-## Phase 1: foundations (waiting for validation in Studio)
+## Phase 1: foundations (validated on 2026-12-22)
 
 Project structure, tools, central configuration, circular arena, top-down camera, cell controlled with mouse or touch, spawning.
 
-| Criterion | Checked automatically | Pending in Studio |
+| Criterion | Checked automatically | Needs Studio |
 |---|---|---|
 | The project builds and the format, lint and specs are clean | Yes | |
 | Server and clients start without errors or warnings | Yes, emulated | Real output window |
@@ -19,9 +19,28 @@ Project structure, tools, central configuration, circular arena, top-down camera
 | Movement stays smooth with 200 ms of ping, jitter and lost packets | Yes, simulated network | Feel |
 | 60 frames per second on a computer and on a mid-range phone | No | Yes |
 
+## Phase 2: food and growth (waiting for validation in Studio)
+
+Food spread over the arena, eating, growing, slow loss of mass.
+
+| Criterion | Checked automatically | Needs Studio |
+|---|---|---|
+| There are always 1800 pellets, spread evenly and never two together | Yes | Look |
+| A cell eats what it covers and grows by exactly that mass | Yes | |
+| Only the server decides who eats what; nobody can grow by sending packets | Yes | |
+| Every pellet that is eaten appears again in another place | Yes | |
+| Big cells lose mass slowly and new ones lose nothing | Yes | |
+| All the players see the same food, also who joins late | Yes | |
+| Own bites are seen at once, also with 400 ms of ping | Yes, simulated network | Feel |
+| Eating does not shake the cell or the camera | Yes | Feel |
+| Only the food on screen has parts | Yes | |
+| Eating and growing feel good: pace, sizes, colours | Pace, with simulated players | Feel |
+| 60 frames per second on a computer and on a mid-range phone | No | Yes |
+
+One change from the proposal: all the food is sent when joining, instead of only the food close to each player. Decision 13 explains why.
+
 ## Next phases (proposal, to be agreed one by one)
 
-2. **Food and growth.** Food spread over the arena, eating, growing, slow loss of mass. Sending only the food that is close to each player.
 3. **Absorbing.** Size difference needed, absorbing other players, end of the round for the absorbed one and coming back.
 4. **Competition.** Live ranking, summary of each life, reasons to stay on top.
 5. **Advanced moves.** Splitting, throwing mass, dangers of our own design.

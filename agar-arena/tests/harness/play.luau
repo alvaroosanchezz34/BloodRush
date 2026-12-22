@@ -45,11 +45,30 @@ function play.serverWorld(server: any): any
 	return server:Require("Server/Services/SimulationService").World
 end
 
+-- Waits until `ready` is true for all the clients; on a bad connection it takes a while.
+local function waitFor(engine: any, clients: { any }, ready: (client: any) -> boolean)
+	for _, client in clients do
+		local deadline = engine.Now + 10
+		while not ready(client) do
+			check.that(engine.Now < deadline, `{client.Player.Name} could not join`)
+			engine:Run(0.1)
+		end
+	end
+end
+
+-- Presses play and leaves a second for the cells to appear.
 function play.join(engine: any, ...: any)
-	for _, client in { ... } do
+	local clients = { ... }
+	waitFor(engine, clients, function(client: any): boolean
+		return play.world(client).Joined
+	end)
+	for _, client in clients do
 		client:Press(KeyCode.Space)
 	end
 	engine:Run(1)
+	waitFor(engine, clients, function(client: any): boolean
+		return play.world(client).Own ~= nil
+	end)
 end
 
 -- Puts the cursor `distance` pixels away from the centre of the screen.
@@ -58,13 +77,47 @@ function play.point(client: any, degrees: number, distance: number?)
 	client.Mouse = client.Camera.ViewportSize / 2 + Vector2.new(math.cos(angle) * far, math.sin(angle) * far)
 end
 
--- Turns the cursor around the cell, `speed` degrees per second.
-function play.steerInCircles(client: any, speed: number)
-	local degrees = 0
+-- Turns the cursor around the cell, `speed` degrees per second. Returns a function that
+-- stops the cell.
+function play.steerInCircles(client: any, speed: number): () -> ()
+	local degrees, active = 0, true
 	client:OnFrame(function(dt: number)
-		degrees += speed * dt
-		play.point(client, degrees)
+		if active then
+			degrees += speed * dt
+			play.point(client, degrees)
+		end
 	end)
+	return function()
+		active = false
+		client.Mouse = client.Camera.ViewportSize / 2
+	end
+end
+
+-- Goes to the closest pellet that this client can see, one after another. Returns a
+-- function that stops the cell.
+function play.hunt(client: any): () -> ()
+	local controller = play.world(client)
+	local field = client:Require("Client/Controllers/FoodController").Field
+	local found, active = {}, true
+	client:OnFrame(function()
+		local own = controller.Own
+		if not active or own == nil then
+			return
+		end
+		local closest, targetX, targetZ = math.huge, 0, 0
+		for index = 1, field:Find(own.X, own.Z, own.Radius + 60, found) do
+			local x, z = field.X[found[index]], field.Z[found[index]]
+			local distance = (x - own.X) ^ 2 + (z - own.Z) ^ 2
+			if distance < closest then
+				closest, targetX, targetZ = distance, x, z
+			end
+		end
+		play.point(client, math.deg(math.atan2(targetZ - own.Z, targetX - own.X)))
+	end)
+	return function()
+		active = false
+		client.Mouse = client.Camera.ViewportSize / 2
+	end
 end
 
 -- Remembers where the server had each cell on every tick.
@@ -100,7 +153,7 @@ function play.measure(client: any, history: any, topSpeed: number): any
 		end
 		local own, prediction = controller.Own, controller.Prediction
 		if own then
-			local x, z = prediction._predictor:Sample(1)
+			local x, z = prediction:Newest()
 			table.insert(result.Predicted, { Tick = prediction:Tick(), Id = own.Id, X = x, Z = z })
 		end
 	end)

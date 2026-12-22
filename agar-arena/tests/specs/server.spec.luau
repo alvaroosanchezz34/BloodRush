@@ -83,7 +83,7 @@ return function(test)
 	end)
 
 	test("cell ids are unique, fit in 16 bits and are reused", function()
-		local world = ArenaWorld.new()
+		local world = ArenaWorld.new(random)
 		local fixed = world:AddCell(1, 0, 0, 20)
 		for _ = 1, 65535 * 2 do
 			local cell = world:AddCell(2, 0, 0, 20)
@@ -97,7 +97,7 @@ return function(test)
 		local radius = CellMath.radius(Config.Cell.StartMass)
 		local cells = {}
 		for index = 1, Config.Game.MaxPlayers do
-			local x, z = SpawnPlanner.find(cells, radius, random)
+			local x, z = SpawnPlanner.forCell(cells, radius, random)
 			local gap = Config.Arena.Radius - math.sqrt(x * x + z * z) - radius
 			check.that(gap >= Config.Cell.Spawn.BorderMargin - 1e-9, `{gap} studs from the border`)
 			check.that(
@@ -113,7 +113,7 @@ return function(test)
 		local limit = Config.Arena.Radius - Config.Cell.Spawn.BorderMargin - radius
 		local inner = 0
 		for _ = 1, 4000 do
-			local x, z = SpawnPlanner.find({}, radius, random)
+			local x, z = SpawnPlanner.forCell({}, radius, random)
 			if math.sqrt(x * x + z * z) < limit * math.sqrt(0.5) then
 				inner += 1
 			end
@@ -128,7 +128,7 @@ return function(test)
 				table.insert(cells, { X = x, Z = z, VX = 0, VZ = 0, Mass = 600 })
 			end
 		end
-		local x, z = SpawnPlanner.find(cells, 4, random)
+		local x, z = SpawnPlanner.forCell(cells, 4, random)
 		check.that(SpawnPlanner.clearance(cells, x, z, 4) > 20, "there was a better place")
 	end)
 

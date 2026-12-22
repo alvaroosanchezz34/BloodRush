@@ -1,9 +1,10 @@
 --!strict
 --[[
 	CellMotion
-	Advances one cell by one tick. This is the only place where cells move: the server
-	runs it to decide where everybody is and the client runs the same code to predict its
-	own cell, so both reach the same result from the same input.
+	What happens to a cell by itself in one tick: it loses a little mass and moves. This is
+	the only place where cells move: the server runs it to decide where everybody is and
+	the client runs the same code to predict its own cell, so both reach the same result
+	from the same input.
 
 	The arena is a flat circle, therefore only X and Z exist here. States are updated in
 	place to avoid creating garbage on every tick.
@@ -14,6 +15,8 @@ local CellMath = require(script.Parent.CellMath)
 
 local ARENA_RADIUS = Config.Arena.Radius
 local RESPONSE = Config.Cell.Response
+local START_MASS = Config.Cell.StartMass
+local DECAY_RATE = Config.Cell.DecayRate
 
 export type Motion = {
 	X: number,
@@ -45,6 +48,8 @@ end
 
 -- `inputX, inputZ` is the wanted direction; its length (0 to 1) is the throttle.
 function CellMotion.step(motion: Motion, inputX: number, inputZ: number, dt: number)
+	motion.Mass -= math.max(motion.Mass - START_MASS, 0) * DECAY_RATE * dt
+
 	local maxSpeed = CellMath.maxSpeed(motion.Mass)
 	local blend = 1 - math.exp(-RESPONSE * dt)
 	motion.VX += (inputX * maxSpeed - motion.VX) * blend

@@ -29,7 +29,7 @@ return function(test)
 		check.that(parts < 450, `{parts} parts`)
 	end)
 
-	test("grid lines end exactly at the edge", function()
+	test("grid lines end under the ring", function()
 		local lines = named("Line")
 		for _, piece in named("MajorLine") do
 			table.insert(lines, piece)
@@ -37,7 +37,9 @@ return function(test)
 		check.that(#lines > 20, "there is no grid")
 		for _, piece in lines do
 			local offset, half = math.max(math.abs(piece.X), math.abs(piece.Z)), math.max(piece.SizeX, piece.SizeZ) / 2
-			check.near(math.sqrt(offset ^ 2 + half ^ 2), RADIUS, 1e-6)
+			local reach = math.sqrt(offset ^ 2 + half ^ 2)
+			check.between(reach, RADIUS + 0.1, RADIUS + Config.Arena.Border.Width - 0.1)
+			check.that(piece.Level < named("Border")[1].Level, "the lines are drawn over the ring")
 		end
 	end)
 
@@ -68,7 +70,7 @@ return function(test)
 			local apart = piece.Name == "Border" or known == "Border" -- the ring is outside the bands
 			check.that(known == nil or known == kind or apart, `{kind} and {known} share the level {piece.Level}`)
 			levels[piece.Level] = kind
-			check.that(piece.Level * ArenaBlueprint.LEVEL < ArenaBlueprint.CLEAR_HEIGHT, `{kind} reaches the cells`)
+			check.that(piece.Level < 0, `{kind} is over the playing surface`)
 		end
 	end)
 

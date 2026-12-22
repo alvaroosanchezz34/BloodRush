@@ -62,6 +62,7 @@ local WorldController = {
 	Cells = cells, -- by id; only cells whose position is known
 	Own = nil :: Cell?,
 	Prediction = prediction,
+	DrawTick = 0, -- moment of the server's clock in which the other cells are drawn
 	CellAdded = Signal.new(), -- (cell)
 	CellRemoved = Signal.new(), -- (cell)
 	StateChanged = Signal.new(), -- Joined or Own has a new value
@@ -180,10 +181,10 @@ function WorldController.Update(self: any, dt: number)
 		own.Radius = CellMath.radius(prediction.Mass)
 	end
 
-	local tick = clock:Advance(dt)
+	self.DrawTick = clock:Advance(dt)
 	for _, cell in cells do
 		if cell.Track then
-			cell.X, cell.Z, cell.Radius, cell.VX, cell.VZ = cell.Track:Sample(tick)
+			cell.X, cell.Z, cell.Radius, cell.VX, cell.VZ = cell.Track:Sample(self.DrawTick)
 		end
 	end
 end
