@@ -187,7 +187,7 @@ return function(test)
 			Wins = 2,
 			TeamWins = 3,
 		})
-		data.Stores.BestMass1 = { ["7"] = 5000, ["8"] = 900, ["9"] = 3100 }
+		play.fill(data, "BestMass1", { ["7"] = 5000, ["8"] = 900, ["9"] = 3100 })
 		local engine, _, ana = start({ Data = data }, { {} })
 		engine:Run(5)
 		play.open(engine, ana, "Records")

@@ -21,6 +21,9 @@ local log = Log.new("Stores")
 
 local Stores = {
 	Available = true, -- false once it is known that they will never work here
+	-- In Studio there are keys that give anything, so what is saved there is kept apart from
+	-- the published game. "global" is what a store has when it is opened without a scope.
+	Scope = if RunService:IsStudio() then "Studio" else "global",
 }
 
 local function giveUp(reason: any)

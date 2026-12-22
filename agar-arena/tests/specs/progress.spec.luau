@@ -261,8 +261,12 @@ return function(test)
 	local function profileOf(client: any): any
 		return client:Require("Client/Controllers/ProfileController").Profile
 	end
+	-- A server only opens the stores of one of the two kinds: Studio or the published game.
+	local function kept(data: any, name: string): any
+		return data.Stores[`{name}/Studio`] or data.Stores[name] or {}
+	end
 	local function stored(data: any, userId: number): any
-		return (data.Stores[STORE] or {})[`player_{userId}`]
+		return kept(data, STORE)[`player_{userId}`]
 	end
 	-- Plays a life of this mass that ends absorbed by nobody: the player just leaves.
 	local function live(engine: any, server: any, client: any, mass: number)
@@ -347,7 +351,7 @@ return function(test)
 
 	test("if the progress cannot be read, the player is told and what they do is added later", function()
 		local data = Engine.newData()
-		data.Stores[STORE] = { player_1 = { Experience = 5000, Lives = 80, BestMass = 2000 } }
+		play.fill(data, STORE, { player_1 = { Experience = 5000, Lives = 80, BestMass = 2000 } })
 		data.Failures = 1000
 		local options = { Data = data, Pellets = 0, Studio = false, Changes = OFTEN }
 		local engine, server, ana = start(options, { {} })
@@ -404,6 +408,31 @@ return function(test)
 			check.equal(stored(data, userId).Lives, 1, `lives of {userId}`)
 			check.near(stored(data, userId).BestMass, mass, 2)
 		end
+	end)
+
+	test("what is done in Studio is kept apart from the published game", function()
+		local data = Engine.newData()
+		data.Stores[STORE] = { player_1 = { Lives = 7, LevelPaid = 1, Sparks = 30, BestMass = 40 } }
+		data.Stores[RECORDS] = { ["77"] = 900 }
+		local engine, server, ana = start({ Data = data, Pellets = 0 }, { {} })
+		check.equal(profileOf(ana).Lives, 0, "lives, in Studio")
+		check.equal(#ana:Require("Client/Controllers/ProfileController").Records.List, 0, "records, in Studio")
+		live(engine, server, ana, 9000)
+		engine:Leave(ana)
+		engine:Run(1)
+		check.equal(stored(data, 1).Lives, 1)
+		checkQuiet(engine)
+
+		local real = data.Stores[STORE].player_1
+		check.equal(real.Lives, 7)
+		check.equal(real.Sparks, 30)
+		check.equal(real.BestMass, 40)
+		check.equal(play.count(data.Stores[RECORDS]), 1, "records of the published game")
+		local published, _, beto = start({ Data = data, Pellets = 0, Studio = false }, { {} })
+		published:Run(1)
+		check.equal(profileOf(beto).Lives, 7)
+		check.equal(#beto:Require("Client/Controllers/ProfileController").Records.List, 1)
+		checkQuiet(published)
 	end)
 
 	test("a player cannot choose what they have not earned", function()
@@ -489,7 +518,7 @@ return function(test)
 
 	test("what is chosen is not undone by an answer that was already on its way", function()
 		local data = Engine.newData()
-		data.Stores[STORE] = { player_1 = { Lives = 1, LevelPaid = 1, Owned = { Royal = true } } }
+		play.fill(data, STORE, { player_1 = { Lives = 1, LevelPaid = 1, Owned = { Royal = true } } })
 		local engine, server, ana = start({ Data = data, Pellets = 0 }, { { UserId = 1, Ping = 0.4 } })
 		local profiles = ana:Require("Client/Controllers/ProfileController")
 		local session = server:Require("Server/Services/PlayerService").Sessions[ana.ServerPlayer]
@@ -528,7 +557,7 @@ return function(test)
 
 	test("the records have the best mass of each player, from the biggest", function()
 		local data = Engine.newData()
-		data.Stores[RECORDS] = { ["1"] = 300, ["77"] = 5000, ["78"] = 2000 }
+		play.fill(data, RECORDS, { ["1"] = 300, ["77"] = 5000, ["78"] = 2000 })
 		local engine, server, ana, beto = start({ Data = data, Pellets = 0 }, { {}, {} })
 		local controller = ana:Require("Client/Controllers/ProfileController")
 		engine:Run(1)
@@ -545,26 +574,26 @@ return function(test)
 		engine:Leave(ana)
 		engine:Leave(beto)
 		engine:Run(1)
-		check.near(data.Stores[RECORDS]["1"], 3000, 10)
-		check.equal(data.Stores[RECORDS]["2"], nil)
-		check.equal(data.Stores[RECORDS]["77"], 5000)
+		check.near(kept(data, RECORDS)["1"], 3000, 10)
+		check.equal(kept(data, RECORDS)["2"], nil)
+		check.equal(kept(data, RECORDS)["77"], 5000)
 
 		-- A worse life does not replace it.
 		local another, anotherServer, again = start({ Data = data, Pellets = 0 }, { {} })
 		live(another, anotherServer, again, 500)
 		another:Leave(again)
 		another:Run(1)
-		check.near(data.Stores[RECORDS]["1"], 3000, 10)
+		check.near(kept(data, RECORDS)["1"], 3000, 10)
 		checkQuiet(engine)
 
 		-- Not even when their profile is not known, so any life looks like the best one.
-		data.Stores[STORE] = nil
+		play.fill(data, STORE, nil)
 		local last, lastServer, unknown = start({ Data = data, Pellets = 0 }, { {} })
 		live(last, lastServer, unknown, 500)
 		last:Leave(unknown)
 		last:Run(1)
 		check.near(stored(data, 1).BestMass, 500, 5)
-		check.near(data.Stores[RECORDS]["1"], 3000, 10, "the record")
+		check.near(kept(data, RECORDS)["1"], 3000, 10, "the record")
 
 		-- The players of a local test in Studio have negative numbers: nobody has to see them.
 		local studio, studioServer, tester = start({ Data = data, Pellets = 0 }, { { UserId = -1, Name = "Tester" } })
@@ -572,7 +601,7 @@ return function(test)
 		studio:Leave(tester)
 		studio:Run(1)
 		check.near(stored(data, -1).BestMass, 9000, 90, "their own progress")
-		check.equal(data.Stores[RECORDS]["-1"], nil)
+		check.equal(kept(data, RECORDS)["-1"], nil)
 	end)
 
 	test("the list is refreshed from time to time without asking too much", function()

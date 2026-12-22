@@ -116,10 +116,16 @@ function play.afterRanking(engine: any, server: any)
 	until play.serverWorld(server).Tick % 30 == 1
 end
 
+-- Fills a data store: the one of the published game and the one of Studio, which are not the
+-- same (see Stores), so that it serves for a server of any of the two kinds.
+function play.fill(data: any, name: string, values: any)
+	data.Stores[name], data.Stores[`{name}/Studio`] = values, values
+end
+
 -- What a data store has about a player who has been here before.
 function play.savedData(userId: number, progress: any): any
 	local data = Engine.newData()
-	data.Stores.Progress1 = { [`player_{userId}`] = progress }
+	play.fill(data, "Progress1", { [`player_{userId}`] = progress })
 	return data
 end
 

@@ -123,3 +123,5 @@ Each entry says what was decided, why, and what it costs.
 **53. The collection only draws what is in view.** Each picture is made of dozens of frames, and there are 173. `CollectionWindow` has the rows that fit in the window and uses them again while it moves.
 
 **54. Codes are only in the server.** Everything in `ReplicatedStorage` can be read by a modified client. For the same reason there is no list of codes anywhere in the interface.
+
+**55. Studio has its own data.** Once a place is published, Studio can use its real data stores, and there are keys there that give mass, sparks and tiers of the pass. A test would leave them in the profile of whoever is developing, and a cell made with a key would be the first of the world records. So `Stores.Scope` opens the stores of Studio in a scope of their own. The published game keeps the scope that a store has by default, which is where the first version saved.

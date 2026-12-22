@@ -48,7 +48,7 @@ return function(test)
 	-- Opens every screen of the menu on a device. Calls `look` with each one.
 	local function visit(screen: any, locale: string, look: (client: any, name: string, root: any) -> ())
 		local data = play.savedData(1, PLAYER)
-		data.Stores.BestMass1 = {}
+		play.fill(data, "BestMass1", {})
 		for user = 11, 20 do
 			data.Stores.BestMass1[tostring(user)] = 12000 - user
 		end

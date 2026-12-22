@@ -19,7 +19,7 @@ Then, in the [Creator Dashboard](https://create.roblox.com/dashboard/creations),
 
 Progress and records use data stores, which work by themselves in the published game. To try them in Studio the place has to be published and you need **File > Experience Settings > Security > Enable Studio Access to API Services**. Without it the game works, tells in the output that it cannot save, and everything starts from zero each time.
 
-Studio uses the same data as the published game. Once there are real players, do those tests in a separate copy.
+What is saved in Studio is kept apart from the published game, in the scope `Studio` of the same stores. You can press the keys that give sparks or mass without touching what anybody has, nor the records; and your own progress is not the same in both.
 
 Once there are players, their progress depends on some names. Never change:
 

@@ -34,8 +34,13 @@ local function apply(session: Session)
 end
 
 local function meet(session: Session, other: Session)
+	local userId = other.Player.UserId
+	-- The players of a local test in Studio have negative numbers: nobody can be their friend.
+	if session.Player.UserId < 1 or userId < 1 then
+		return
+	end
 	local ok, areFriends = pcall(function()
-		return session.Player:IsFriendsWithAsync(other.Player.UserId)
+		return session.Player:IsFriendsWithAsync(userId)
 	end)
 	if not ok then
 		log:warn("could not know whether two players are friends:", areFriends)

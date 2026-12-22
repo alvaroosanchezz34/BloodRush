@@ -5,6 +5,7 @@
 
 	To start over with everybody, change the names of the stores. In Roblox Studio nothing
 	is saved unless "Enable Studio Access to API Services" is on; the game works the same.
+	And what is saved there is kept apart from the published game (see Stores).
 ]]
 
 return {

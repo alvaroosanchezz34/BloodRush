@@ -194,11 +194,14 @@ local function persist(value: any): any
 	return value
 end
 
-local function newStore(data: any, name: string, isOrdered: boolean): any
+-- What it has is in data.Stores, by its name; or by "name/scope", if it has one of its own.
+local function newStore(data: any, name: string, scope: string?, isOrdered: boolean): any
 	assert(data.Published, "You must publish this place to the web to access DataStore.")
 	assert(#name >= 1 and #name <= 50, "the name of a data store is too long")
-	data.Stores[name] = data.Stores[name] or {}
-	local values = data.Stores[name]
+	assert(scope == nil or #scope >= 1 and #scope <= 50, "the scope of a data store is too long")
+	local key = if scope == nil or scope == "global" then name else `{name}/{scope}`
+	data.Stores[key] = data.Stores[key] or {}
+	local values = data.Stores[key]
 
 	local function request()
 		data.Requests += 1
@@ -285,15 +288,16 @@ local function installHooks()
 		assert(machineOf(game).Kind == "server", "BindToClose was called on a client")
 		table.insert(machineOf(game)._closing, callback)
 	end)
-	roblox.implementMethod("DataStoreService", "GetDataStore", function(_: any, name: string)
-		return newStore(current.Data, name, false)
+	roblox.implementMethod("DataStoreService", "GetDataStore", function(_: any, name: string, scope: string?)
+		return newStore(current.Data, name, scope, false)
 	end)
-	roblox.implementMethod("DataStoreService", "GetOrderedDataStore", function(_: any, name: string)
-		return newStore(current.Data, name, true)
+	roblox.implementMethod("DataStoreService", "GetOrderedDataStore", function(_: any, name: string, scope: string?)
+		return newStore(current.Data, name, scope, true)
 	end)
 	roblox.implementMethod("UserService", "GetUserInfosByUserIdsAsync", function(_: any, userIds: { number })
 		local infos = {}
 		for _, userId in userIds do
+			assert(userId > 0, "HTTP 400 (Bad Request)")
 			table.insert(infos, { Id = userId, Username = `user{userId}`, DisplayName = `Name{userId}` })
 		end
 		return infos
@@ -349,6 +353,7 @@ local function installHooks()
 	end)
 	roblox.implementMethod("Player", "IsFriendsWithAsync", function(player: any, userId: number)
 		wait(WEB_SECONDS)
+		assert(player.UserId > 0 and userId > 0, "HTTP 400 (Bad Request)")
 		local one, other = math.min(player.UserId, userId), math.max(player.UserId, userId)
 		return current.Friends[`{one} {other}`] == true
 	end)

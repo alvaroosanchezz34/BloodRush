@@ -20,7 +20,7 @@ lune run tests/run.luau part=1/4
 
 The specs build the place with Rojo and run its real scripts on an emulated Roblox: one server and up to 30 clients in the same process, joined by a network with delay, jitter and loss, with data stores that can fail. They cover the rules, the modes and their rounds, the packets, cheating attempts, prediction, wild cells, the economy, purchases that fail half way, what is saved, what each screen says, where each shape is drawn and which sound is played. They have also been run once with a copy of the stand-in that delivers events late, as `Workspace.SignalBehavior = Deferred` does, and all of them passed: the game does not depend on that setting.
 
-They were tested too: 280 faults were introduced in the game, one at a time, to see whether some spec noticed. Those that nobody noticed led to new specs.
+They were tested too: 284 faults were introduced in the game, one at a time, to see whether some spec noticed. Those that nobody noticed led to new specs.
 
 They cannot tell how the game looks, sounds, feels or performs. That needs Studio.
 
@@ -132,7 +132,7 @@ Eating, dividing, throwing, joining, absorbing, being absorbed, breaking a cryst
 3. Lower the graphics quality of Roblox to the minimum and grow to the maximum with L: the arena and the food are drawn up to the edges of the screen.
 
 ### 17. Saving, in a published place
-Follow *Saving* in [LAUNCH.md](LAUNCH.md). Play, open a chest, choose a skin, stop, play again: the level, the sparks, what came out of the chest, the skin and the settings are still there, and there is no second present.
+Follow *Saving* in [LAUNCH.md](LAUNCH.md). Play, open a chest, choose a skin, stop, play again: the level, the sparks, what came out of the chest, the skin and the settings are still there, and there is no second present. In the published game you are somebody new again: what is done in Studio is kept apart.
 
 If you create a product, buy it once yourself in the published game and check that what you have bought is still there when you come back.
 

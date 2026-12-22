@@ -37,7 +37,7 @@ The server keeps an arena for each mode as plain numbers, and advances the ones 
 
 **Server** (`src/server`)
 - `World`: logic without Roblox instances. `ArenaWorld` (state and rules), `InputBuffer`, `SpawnPlanner`, `WildBrain`.
-- `Progress`: `Profile` (what is saved of a player, as data), `Economy` (the rules of what is won, spent and bought), `Codes` and `Stores` (requests to the data stores, with retries).
+- `Progress`: `Profile` (what is saved of a player, as data), `Economy` (the rules of what is won, spent and bought), `Codes` and `Stores` (requests to the data stores, with retries, and kept apart in Studio).
 - `Services`, by priority: `Roster` (who exists, in which arena and team), `Player` (sessions, changes of arena), `Progress` (load, choose, save), `Simulation` (arenas and clock), `Spawn`, `Round`, `Life` (deaths and merit), `Event`, `Economy` (requests), `Purchase` (Robux), `Friend`, `Contest` (ranking and crown), `Wild`, `Records`, `Dev` (Studio only).
 
 **Client** (`src/client`)

@@ -182,7 +182,7 @@ end
 
 function ProgressService.Init(_self: any)
 	store = Stores.open(function()
-		return DataStoreService:GetDataStore(PROGRESS.StoreName)
+		return DataStoreService:GetDataStore(PROGRESS.StoreName, Stores.Scope)
 	end)
 	PlayerService.SessionOpened:Connect(function(session: Session)
 		entries[session] = {

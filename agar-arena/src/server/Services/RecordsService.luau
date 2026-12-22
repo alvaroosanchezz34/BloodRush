@@ -92,7 +92,7 @@ end
 
 function RecordsService.Init(_self: any)
 	store = Stores.open(function()
-		return DataStoreService:GetOrderedDataStore(Config.Progress.RecordsName)
+		return DataStoreService:GetOrderedDataStore(Config.Progress.RecordsName, Stores.Scope)
 	end)
 	ProgressService.NewBest:Connect(submit)
 	PlayerService.SessionReady:Connect(function(session: PlayerService.Session)
