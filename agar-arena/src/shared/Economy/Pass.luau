@@ -23,10 +23,11 @@ function Pass.season(month: number): number
 	return month % #PASS.Seasons + 1
 end
 
--- Points that some experience gives now.
-function Pass.points(experience: number, now: number): number
+-- Points that are given now for some experience or for a mission: at the end of the season
+-- there are more.
+function Pass.points(amount: number, now: number): number
 	local left = Calendar.endOf("Month", now) - now
-	return if left <= PASS.FinalDays * 86400 then experience * PASS.FinalBoost else experience
+	return if left <= PASS.FinalDays * 86400 then amount * PASS.FinalBoost else amount
 end
 
 -- Tiers completed, and the points of the next one. On the last one, both are the most.
@@ -47,6 +48,17 @@ end
 -- How a tier is remembered once it has been claimed.
 function Pass.key(track: Track, tier: number): string
 	return string.sub(track, 1, 1) .. tier
+end
+
+-- Whether somebody has every cosmetic of the premium track of a season: when it comes back,
+-- there is nothing new there for them.
+function Pass.isComplete(season: number, owned: Choices.Names): boolean
+	for _, id in PASS.Seasons[season].Premium do
+		if not owned[id] then
+			return false
+		end
+	end
+	return true
 end
 
 -- What the player has completed in a month and has not claimed yet.

@@ -21,11 +21,14 @@ local Config = require(Shared.Config)
 local Log = require(Shared.Util.Log)
 
 local Economy = require(script.Parent.Parent.Progress.Economy)
+local Profile = require(script.Parent.Parent.Progress.Profile)
 local Stores = require(script.Parent.Parent.Progress.Stores)
 local PlayerService = require(script.Parent.PlayerService)
 local ProgressService = require(script.Parent.ProgressService)
 
 type Session = PlayerService.Session
+
+local WAIT_SECONDS = 0.2 -- between two looks at whether the progress has been read
 
 local log = Log.new("PurchaseService")
 
@@ -38,11 +41,25 @@ local function tell(session: Session, won: { Economy.Won }, product: number)
 	PlayerService:Tell(session, "Reward", { Source = "Purchase", Won = won, Product = product })
 end
 
+-- The session and the progress of a player, or nil when they are not here. What was left
+-- pending in another visit is told as soon as they arrive, before their progress has been
+-- read, and it would not be told again until the next visit: it has to wait for it.
+local function waitFor(userId: number): (Session?, Profile.Profile?)
+	local player = Players:GetPlayerByUserId(userId)
+	while player and player.Parent == Players do
+		local session = PlayerService.Sessions[player]
+		local profile = if session then ProgressService:Of(session) else nil
+		if profile then
+			return session, profile
+		end
+		task.wait(WAIT_SECONDS)
+	end
+	return nil, nil
+end
+
 local function process(receipt: any): Enum.ProductPurchaseDecision
 	local later = Enum.ProductPurchaseDecision.NotProcessedYet
-	local player = Players:GetPlayerByUserId(receipt.PlayerId)
-	local session = if player then PlayerService.Sessions[player] else nil
-	local profile = if session then ProgressService:Of(session) else nil
+	local session, profile = waitFor(receipt.PlayerId)
 	if session == nil or profile == nil then
 		return later -- Roblox tries again when they come back
 	end
@@ -70,8 +87,7 @@ function PurchaseService.Test(_self: any, session: Session, name: string)
 		return
 	end
 	if name == "Pass" then
-		profile:Change({ Month = Economy.premium(os.time()) })
-		tell(session, {}, Config.Pass.Product)
+		tell(session, Economy.openPremium(profile, os.time()), Config.Pass.Product)
 	end
 	for _, pack in Config.Shop.Packs do
 		if pack.Id == name then

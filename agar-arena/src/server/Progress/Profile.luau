@@ -230,6 +230,24 @@ function Profile.merge(data: Data, changes: Data): Data
 	return merged
 end
 
+-- What has to be stored: what there was, with the changes on top of it. What this version
+-- does not know stays as it was: after an update the old servers go on for hours, and they
+-- must not erase what the new ones save.
+function Profile.save(raw: any, changes: Data): Data
+	local saved = Profile.merge(Profile.read(raw), changes)
+	if type(raw) == "table" then
+		saved.Version = math.max(amount(raw.Version), VERSION)
+		for name, value in raw :: Data do
+			if saved[name] == nil then
+				saved[name] = value
+			elseif (name == "Look" or name == "Settings") and type(value) == "table" then
+				saved[name] = combine(value, saved[name], replace)
+			end
+		end
+	end
+	return saved
+end
+
 function Profile.new(): Profile
 	return setmetatable({
 		Friends = 0,

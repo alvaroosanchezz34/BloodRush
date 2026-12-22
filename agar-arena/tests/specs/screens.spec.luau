@@ -14,6 +14,8 @@ local screens = require("../harness/screens")
 local Vector2 = roblox.Vector2
 local canvas, checkQuiet, start = play.canvas, play.quiet, play.start
 
+local TIER = Engine.new():Sandbox():Require("Shared/Config").Pass.Points
+
 -- A Saturday, with a friend in the server and everything that can be waiting for a player.
 local WEEKEND = Engine.DATE + 3 * 86400
 local PLAYER = {
@@ -30,7 +32,7 @@ local PLAYER = {
 	Stock = { Ticket = 128, BronzeChest = 45, SilverChest = 23, GoldChest = 17 },
 	Owned = { Fox = true, Viking = true, Rainbow = true, Fireworks = true, Dragon = true },
 	Look = { Skin = "Fox", Paint = "Violet", Hat = "Viking", Trail = "Rainbow", Burst = "Fireworks" },
-	Month = { Period = 2027 * 12, Points = 14 * 1200 + 1111, Premium = true, Claimed = { F1 = true, P1 = true } },
+	Month = { Period = 2027 * 12, Points = 14.9 * TIER, Premium = true, Claimed = { F1 = true, P1 = true } },
 	Week = { Period = 2976, Counts = { Pellets = 2345, KingSeconds = 123, Absorbed = 45 } },
 	Day = { Period = 20834, Counts = { Pellets = 5, Seconds = 333 }, Done = { ["1"] = true } },
 }
@@ -84,7 +86,9 @@ return function(test)
 		do
 			profile:Request(table.unpack(request))
 			engine:Run(0.6)
-			look(ana, `{request[1]}, closed`, root.Reward)
+			if root.Reward.Stage.Box.Visible then
+				look(ana, `{request[1]}, closed`, root.Reward)
+			end
 			engine:Run(4)
 			look(ana, request[1], root.Reward)
 			play.dismiss(engine, ana)

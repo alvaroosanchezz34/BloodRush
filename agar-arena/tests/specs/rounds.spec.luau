@@ -361,7 +361,7 @@ return function(test)
 			Changes = {
 				{
 					"Modes",
-					"Closing = { AfterSeconds = 40, Seconds = 160",
+					"Closing = { AfterSeconds = 30, Seconds = 130",
 					"Closing = { AfterSeconds = 4, Seconds = 16",
 				},
 				{ "Modes", "JoinSeconds = 20,", "JoinSeconds = 200," },

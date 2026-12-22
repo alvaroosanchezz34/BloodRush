@@ -10,7 +10,6 @@ return {
 	Enabled = true,
 
 	RespawnSeconds = { Min = 3, Max = 9 },
-	StartMass = { Min = 1, Max = 6 }, -- times the one of the mode, so that they differ
 
 	-- How many of them wear each kind of cosmetic, and the highest rarity that they do.
 	Wears = { Skin = 0.85, Hat = 0.3, Trail = 0.15 },

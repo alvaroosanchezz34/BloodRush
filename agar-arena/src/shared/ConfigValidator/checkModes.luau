@@ -62,6 +62,7 @@ return function(config: any, check: Check)
 		number("Population", 0, config.Game.MaxPlayers, true)
 		number("Speed", 0.1, 4)
 		number("Merge", 0, 10)
+		number("Decay", 0, 50)
 		number("Experience", 0, 10)
 		number("Teams", 0, #theme.Teams, true)
 		check(mode.Teams ~= 1, `Modes.{mode.Id}.Teams cannot be 1: nobody could absorb anybody`)
@@ -71,10 +72,8 @@ return function(config: any, check: Check)
 				startRadius + cell.Spawn.BorderMargin < mode.Radius,
 				`Cell.Spawn.BorderMargin leaves no room for spawning in Modes.{mode.Id}`
 			)
-			check(
-				mode.StartMass * config.Bots.StartMass.Max <= cell.MaxMass,
-				`Bots.StartMass.Max gives cells above Cell.MaxMass in Modes.{mode.Id}`
-			)
+			-- Below 1 they would be smaller than a new player.
+			number("WildMass", 1, cell.MaxMass / mode.StartMass)
 		end
 		-- The four that are left are for the cells of a new life, whose ids have to be others.
 		if number("MaxPieces", 1, CellId.SLOTS - 4, true) then

@@ -96,13 +96,15 @@ return function(test)
 			{ "Modes.Classic.StartMass", 10, "Modes.1.StartMass" }, -- below Cell.StartMass
 			{ "Modes.Classic.Speed", 0, "Modes.1.Speed" },
 			{ "Modes.Classic.Merge", -1, "Modes.1.Merge" },
+			{ "Modes.Classic.Decay", -1, "Modes.1.Decay" },
+			{ "Modes.Classic.WildMass", 0.5, "Modes.1.WildMass" }, -- smaller than a new cell
+			{ "Modes.Classic.WildMass", 601, "Modes.1.WildMass" }, -- above Cell.MaxMass
 			{ "Modes.Teams.Teams", 9, "Modes.2.Teams" }, -- more than the colours for them
 			{ "Modes.Teams.Round.Seconds", 5, "Modes.2.Round.Seconds" },
 			{ "Modes.Teams.Round.JoinSeconds", 361, "Modes.2.Round.JoinSeconds" }, -- after the end
 			{ "Modes.LastCell.Round.Prizes[2]", 300, "Modes.3.Round.Prizes.2" }, -- more than the winner
-			{ "Shop.Gacha.Ten", 1501 }, -- dearer than one at a time
+			{ "Shop.Gacha.Ten", Config.Shop.Gacha.Price * 10 + 1 }, -- dearer than one at a time
 			{ "Shop.Gacha.FeaturedShare", 2 },
-			{ "Shop.NewFrom", 0 },
 			{ "Pass.Points", 0 },
 			{ "Pass.Product", -1 },
 			{ "Missions.Day.Count", 7 }, -- more than the kinds that there are
@@ -150,8 +152,6 @@ return function(test)
 			{ "Cell.Throw.Cost", 5 }, -- would create mass out of nothing
 			{ "Hazards.Whirlpools.Orbits.1.Distance", 560 }, -- out of the arena
 			{ "Hazards.Whirlpools.Orbits.2.Seconds", 0 },
-			{ "Bots.StartMass.Min", 0.5 }, -- smaller than a new cell
-			{ "Bots.StartMass.Max", 400 }, -- above MaxMass in some mode
 			{ "Bots.Courage.Min", 0.95 }, -- above Max
 			{ "Bots.Caution.Min", 1.5 },
 			{ "Bots.Ambition.Min", 0 },
@@ -185,7 +185,7 @@ return function(test)
 			{ "Trails.1.Gap", 0.01 }, -- too many marks
 			{ "Bursts.1.Glyph", "Nothing" },
 			{ "Bursts.1.Count", 100 },
-			{ "Rarities.1.Refund", 150 }, -- sparks for nothing
+			{ "Rarities.1.Refund", Config.Rarities[1].Price }, -- sparks for nothing
 			{ "Rarities.1.Price", 0 },
 			{ "Theme.Rarities", {} },
 			{ "Theme.Chests.GoldChest", {} },
@@ -195,7 +195,7 @@ return function(test)
 			{ "Shop.Gacha.Collections", {} },
 			{ "Shop.Offers.Day.1.Rarities", {} }, -- nothing to offer
 			{ "Shop.Offers.Day.1.Discount", 1 },
-			{ "Shop.Offers.Day.4.Bundles.1.Price", 300 }, -- as expensive as without the offer
+			{ "Shop.Offers.Day.4.Bundles.1.Price", Config.Shop.Chests[1].Price * 3 }, -- the same as without the offer
 			{ "Shop.Offers.Week.3.Bundles.1.Goods.1.Kind", "Cake" },
 			{ "Shop.Packs.1.Items.1", "Royal" }, -- it does not say that it comes from there
 			{ "Shop.Welcome.1.Count", 0.5 },

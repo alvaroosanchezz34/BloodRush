@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Calendar = require(Shared.Economy.Calendar)
 local Missions = require(Shared.Economy.Missions)
+local Pass = require(Shared.Economy.Pass)
 local Choices = require(Shared.Progress.Choices)
 
 local Action = require(script.Parent.Action)
@@ -286,7 +287,8 @@ function MissionsWindow.new(parent: Instance, claimGift: () -> ()): MissionsWind
 						else `{Ui.number(count)} / {Ui.number(mission.Goal)}`
 					row.Progress.Position = UDim2.fromOffset(if done then 42 else PROGRESS_LEFT, 30)
 					row.Fill(count / mission.Goal)
-					row.Rewards[1].Text, row.Rewards[2].Text = `{mission.Sparks}`, `{mission.Points}`
+					row.Rewards[1].Text = `{mission.Sparks}`
+					row.Rewards[2].Text = `{Pass.points(mission.Points, state.Now)}`
 				end
 			end
 			bonus.Text = state.Bonus

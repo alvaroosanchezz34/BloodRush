@@ -108,6 +108,35 @@ return function(test)
 		return Economy.finishLife(profile, life(fields), Engine.DATE)
 	end
 
+	test("an old server does not erase what a newer version has saved", function()
+		local newer = {
+			Version = 7,
+			Experience = 300,
+			LevelPaid = 3,
+			Pets = { Cat = true },
+			Owned = { SkinOfTomorrow = true },
+			Stock = { ChestOfTomorrow = 2 },
+			Look = { Skin = "SkinOfTomorrow", Paint = "Violet", Aura = "Gold" },
+			Settings = { Music = 10, Shake = 1 },
+		}
+		local profile = Profile.new()
+		profile:Load(newer)
+		check.equal(profile:View().Look.Skin, "Classic", "something that is not known here")
+		check.that(profile:Choose("Music", 20))
+		check.that(profile:Choose("Paint", ""))
+		profile:Change({ Experience = 50 })
+		local saved = Profile.save(newer, profile:BeginSave())
+		check.equal(saved.Version, 7)
+		check.equal(saved.Experience, 350)
+		check.that(saved.Pets.Cat and saved.Owned.SkinOfTomorrow, "what is only in the new version")
+		check.equal(saved.Stock.ChestOfTomorrow, 2)
+		check.equal(saved.Look.Skin, "SkinOfTomorrow", "their skin")
+		check.equal(saved.Look.Aura, "Gold")
+		check.equal(saved.Look.Paint, "", "what has been chosen here")
+		check.equal(saved.Settings.Music, 20)
+		check.equal(saved.Settings.Shake, 1)
+	end)
+
 	test("each save only adds what is new", function()
 		local profile, stored = Profile.new(), nil
 		profile:Load(nil)

@@ -10,7 +10,7 @@
 local Goods = require(script.Parent.Goods)
 
 return {
-	SparksPerExperience = 0.2,
+	SparksPerExperience = 0.15,
 	MaxSparks = 1e7,
 
 	-- For each level reached, and another prize every few of them.
@@ -33,6 +33,6 @@ return {
 		Goods.tickets(1),
 		Goods.sparks(120),
 		Goods.chests("SilverChest", 1),
-		Goods.tickets(3),
+		Goods.tickets(2),
 	},
 }

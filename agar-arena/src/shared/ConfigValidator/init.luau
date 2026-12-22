@@ -259,11 +259,10 @@ local function checkContest(config: any, check: Check)
 		check(worth >= 0, `Contest.Experience.{name} must not be negative`)
 	end
 	check(#bots.Names > 0, "Bots.Names must not be empty")
-	for _, name in { "RespawnSeconds", "StartMass", "Courage", "Caution", "Ambition" } do
+	for _, name in { "RespawnSeconds", "Courage", "Caution", "Ambition" } do
 		check(bots[name].Min >= 0 and bots[name].Min <= bots[name].Max, `Bots.{name}.Min must be from 0 to Max`)
 	end
 	check(bots.Ambition.Min > 0, "Bots.Ambition.Min must be greater than 0")
-	check(bots.StartMass.Min >= 1, "Bots.StartMass.Min must not be below 1: they would be smaller than a new player")
 end
 
 local function checkSettings(config: any, check: Check)

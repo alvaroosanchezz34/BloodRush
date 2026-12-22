@@ -109,9 +109,9 @@ local function countIn(herd: { Wild }, team: number): number
 end
 
 local function spawn(arena: Arena, wild: Wild)
-	local contender = wild.Contender
-	-- As big as the players at the start, or a little more: from one to another they differ.
-	local mass = arena.Ground.Rules.StartMass * between(BOTS.StartMass)
+	local contender, rules = wild.Contender, arena.Ground.Rules
+	-- As big as the players at the start, or more: from one to another they differ.
+	local mass = rules.StartMass * (1 + (rules.WildMass - 1) * random())
 	arena.World:AddColony(contender.Owner, math.round(mass), contender.Team)
 	arena.Pilots[contender.Owner] = WildBrain.new(arena.World, contender.Owner, random) :: any
 end

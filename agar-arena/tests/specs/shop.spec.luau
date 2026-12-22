@@ -14,6 +14,13 @@ local DAY = 86400
 local KNOWN = { Version = 2, Lives = 1, LevelPaid = 1 }
 
 return function(test)
+	-- The prices are read from the configuration, so that changing them breaks nothing here.
+	local Config = Engine.new():Sandbox():Require("Shared/Config")
+	local PRICES = {}
+	for _, chest in Config.Shop.Chests do
+		PRICES[chest.Id] = chest.Price
+	end
+
 	local function known(progress: { [string]: any }): any
 		local data = table.clone(KNOWN)
 		for key, value in progress do
@@ -74,27 +81,29 @@ return function(test)
 		local title, prizes = rewardOf(ana)
 		check.equal(title, "THIS IS FOR YOU")
 		check.equal(table.concat(prizes, " "), "BronzeChest Sparks")
-		check.equal(savedOf(server, ana).Sparks, 100)
-		check.equal(canvas(ana).Menu.Sparks.Amount.Text, "100")
+		local welcome = Config.Shop.Welcome[1].Count
+		check.equal(savedOf(server, ana).Sparks, welcome)
+		check.equal(canvas(ana).Menu.Sparks.Amount.Text, tostring(welcome))
 		play.dismiss(engine, ana)
 		check.equal(rewardOf(ana), nil)
 		check.that(canvas(ana).Menu.Visible)
 		check.equal(savedOf(server, ana).Stock.BronzeChest, 1)
 		engine:Leave(ana)
 		engine:Run(3)
-		check.equal(data.Stores.Progress1.player_1.Sparks, 100, "saved")
+		check.equal(data.Stores.Progress1.player_1.Sparks, welcome, "saved")
 
 		local again = engine:Join({ Name = "Ana", UserId = 1 })
 		engine:Run(2)
 		check.equal(rewardOf(again), nil, "a second welcome")
-		check.equal(savedOf(server, again).Sparks, 100)
+		check.equal(savedOf(server, again).Sparks, welcome)
 		checkQuiet(engine)
 	end)
 
 	-- Chests ------------------------------------------------------------------------
 
 	test("a chest opens with a touch, and its prize can be worn at once", function()
-		local engine, server, ana = visit({ Sparks = 650, Stock = { SilverChest = 1 } })
+		local sparks = PRICES.GoldChest + 50
+		local engine, server, ana = visit({ Sparks = sparks, Stock = { SilverChest = 1 } })
 		local chests = play.open(engine, ana, "Chests")
 		local page = chests.Content.ChestsPage
 		-- The one that they have comes first, without paying.
@@ -102,7 +111,7 @@ return function(test)
 		local closed, hidden = rewardOf(ana)
 		check.equal(closed, "SILVER CHEST")
 		check.equal(#hidden, 0, "the prize is not told before the chest opens")
-		check.equal(savedOf(server, ana).Sparks, 650)
+		check.equal(savedOf(server, ana).Sparks, sparks)
 		check.equal(savedOf(server, ana).Stock.SilverChest or 0, 0)
 		engine:Run(4)
 		local title, prizes = rewardOf(ana)
@@ -122,11 +131,12 @@ return function(test)
 
 		-- The next one is paid.
 		press(engine, ana, page.GoldChest.Open, 5)
-		check.equal(savedOf(server, ana).Sparks, 50 + (if select(2, rewardOf(ana))[1] == item.Id then 1 else 0))
+		check.equal(savedOf(server, ana).Sparks, 50)
+		check.that(select(2, rewardOf(ana))[1] ~= item.Id, "it is repeated")
 		play.dismiss(engine, ana)
 		-- And there is not enough for another one: it says how much is missing.
 		press(engine, ana, page.GoldChest.Open)
-		check.equal(toastOf(ana), "You need 550 more sparks")
+		check.equal(toastOf(ana), `You need {PRICES.GoldChest - 50} more sparks`)
 		check.equal(rewardOf(ana), nil)
 		check.equal(savedOf(server, ana).Sparks, 50)
 		engine:Run(4)
@@ -142,7 +152,7 @@ return function(test)
 				owned[item.Id] = true
 			end
 		end
-		local engine, server, ana = visit({ Sparks = 100, Owned = owned })
+		local engine, server, ana = visit({ Sparks = PRICES.BronzeChest, Owned = owned })
 		local chests = play.open(engine, ana, "Chests")
 		press(engine, ana, chests.Content.ChestsPage.BronzeChest.Open, 5)
 		local _, prizes = rewardOf(ana)
@@ -155,18 +165,20 @@ return function(test)
 	end)
 
 	test("the gachapon takes tickets first, and shows ten prizes together", function()
-		local engine, server, ana = visit({ Sparks = 1500, Stock = { Ticket = 1 } })
+		local sparks = Config.Shop.Gacha.Ten + 5
+		local engine, server, ana = visit({ Sparks = sparks, Stock = { Ticket = 1 } })
 		local page = play.open(engine, ana, "Chests").Content
 		press(engine, ana, page.GachaTab)
 		press(engine, ana, page.GachaPage.Turns.Pull1, 5)
 		local _, one = rewardOf(ana)
 		check.equal(#one, 1)
-		check.equal(savedOf(server, ana).Sparks, 1500, "a ticket was enough")
+		check.equal(savedOf(server, ana).Sparks, sparks, "a ticket was enough")
 		check.equal(savedOf(server, ana).Stock.Ticket or 0, 0)
 		play.dismiss(engine, ana)
 		press(engine, ana, page.GachaPage.Turns.Pull10, 8)
 		local _, ten = rewardOf(ana)
 		check.equal(#ten, 10)
+		check.equal(savedOf(server, ana).Sparks, 5)
 		local owned = savedOf(server, ana).Owned
 		for _, id in ten do
 			check.that(owned[id], `{id} is not theirs`)
@@ -230,7 +242,7 @@ return function(test)
 		local prices = server:Require("Shared/Config").Rarities
 		local cheap: any = nil
 		for _, item in Items.All do
-			if item.Kind == "Hat" and item.Unlock.Kind == "Chest" and prices[item.Rarity].Price <= 400 then
+			if item.Kind == "Hat" and item.Unlock.Kind == "Chest" and prices[item.Rarity].Price <= 1000 then
 				cheap = item
 				break
 			end
@@ -276,9 +288,10 @@ return function(test)
 
 	test("the pass is claimed all at once, and the premium track gives what was completed", function()
 		local month = Engine.new():Sandbox():Require("Shared/Economy/Calendar").period("Month", Engine.DATE)
+		local points = Config.Pass.Points * 3 + 10
 		local engine, server, ana = visit({
-			Sparks = 6500,
-			Month = { Period = month, Points = 1200 * 3 + 10, Counts = {}, Done = {}, Bought = {}, Claimed = {} },
+			Sparks = Config.Pass.Sparks + 500,
+			Month = { Period = month, Points = points, Counts = {}, Done = {}, Bought = {}, Claimed = {} },
 		})
 		local Pass = ana:Require("Shared/Economy/Pass")
 		check.that(canvas(ana).Menu.Pass.Dot.Visible, "there is something to claim")
@@ -299,7 +312,7 @@ return function(test)
 		check.equal(content.Premium.Label.Text, "SURE?")
 		press(engine, ana, content.Premium, 1)
 		check.equal(rewardOf(ana), "PREMIUM PASS")
-		check.equal(savedOf(server, ana).Sparks, before - 6000)
+		check.equal(savedOf(server, ana).Sparks, before - Config.Pass.Sparks)
 		check.that(savedOf(server, ana).Month.Premium)
 		play.dismiss(engine, ana)
 		press(engine, ana, content.Claim, 1)
@@ -317,8 +330,9 @@ return function(test)
 	test("what was left in the pass arrives when the month ends, even while they are here", function()
 		local Calendar = Engine.new():Sandbox():Require("Shared/Economy/Calendar")
 		local month, ends = Calendar.period("Month", Engine.DATE), Calendar.endOf("Month", Engine.DATE)
+		local points = Config.Pass.Points
 		local engine, server, ana = visit({
-			Month = { Period = month, Points = 1200, Counts = {}, Done = {}, Bought = {}, Claimed = {} },
+			Month = { Period = month, Points = points, Counts = {}, Done = {}, Bought = {}, Claimed = {} },
 		}, { Date = ends - 5 })
 		check.equal(rewardOf(ana), nil, "not yet")
 		local before = savedOf(server, ana)
@@ -449,19 +463,18 @@ return function(test)
 		server
 			:Require("Server/Services/ProgressService")
 			:Of(server:Require("Server/Services/PlayerService").Sessions[ana.ServerPlayer])
-			:Change({ Sparks = 201 })
+			:Change({ Sparks = PRICES.BronzeChest * 3 })
 		for _ = 1, 50 do
 			remote:FireServer("OpenChest", "BronzeChest")
 		end
 		engine:Run(1)
-		local paid = 300 - savedOf(server, ana).Sparks
-		check.between(paid, 240, 300, "three chests, less what was repeated")
-		check.equal(play.count(savedOf(server, ana).Owned) > 0, true)
+		check.equal(savedOf(server, ana).Sparks, 99)
+		check.equal(play.count(savedOf(server, ana).Owned), 3)
 		checkQuiet(engine)
 	end)
 
 	test("nothing can be asked for before the server knows what the player has", function()
-		local data = known({ Sparks = 500 })
+		local data = known({ Sparks = PRICES.BronzeChest + 7 })
 		data.Failures = 3 -- it takes a while to read it
 		local engine, server, ana = start({ Data = data, Studio = false }, { { Name = "Ana", UserId = 1 } })
 		local remote, reasons = ana:Find("Shared/Remotes/Trade"), {}
@@ -472,28 +485,29 @@ return function(test)
 		engine:Run(0.3)
 		check.equal(reasons[1], "Busy")
 		engine:Run(20)
-		check.equal(savedOf(server, ana).Sparks, 500)
+		check.equal(savedOf(server, ana).Sparks, PRICES.BronzeChest + 7)
 		remote:FireServer("OpenChest", "BronzeChest")
 		engine:Run(1)
-		check.that(savedOf(server, ana).Sparks <= 415, "now it works")
+		check.equal(savedOf(server, ana).Sparks, 7, "now it works")
 		checkQuiet(engine)
 	end)
 
 	test("what is won and bought is saved a few seconds later", function()
-		local engine, server, ana = visit({ Sparks = 500 })
+		local sparks = PRICES.BronzeChest * 2 + 7
+		local engine, server, ana = visit({ Sparks = sparks })
 		local page = play.open(engine, ana, "Chests").Content.ChestsPage
 		press(engine, ana, page.BronzeChest.Open, 1)
 		local store = engine.Data.Stores.Progress1
-		check.equal(store.player_1.Sparks, 500, "too soon")
+		check.equal(store.player_1.Sparks, sparks, "too soon")
 		engine:Run(server:Require("Shared/Config").Progress.SoonSeconds + 3)
 		local saved = store.player_1
-		check.equal(saved.Sparks, savedOf(server, ana).Sparks)
+		check.equal(saved.Sparks, PRICES.BronzeChest + 7)
 		check.equal(play.count(saved.Owned), 1)
 		-- And nothing is lost if the server stops right after another one.
 		play.dismiss(engine, ana)
 		press(engine, ana, page.BronzeChest.Open, 0.3)
 		check.that(engine:Close(), "it did not finish in time")
-		check.that(play.count(store.player_1.Owned) == 2 or store.player_1.Sparks > 300, "the last chest is lost")
+		check.equal(play.count(store.player_1.Owned), 2, "the last chest is lost")
 		checkQuiet(engine)
 	end)
 
@@ -569,6 +583,32 @@ return function(test)
 		check.that(again.Granted, "it would be told for ever")
 		check.equal(rewardOf(ana), nil, "given twice")
 		play.warned(server, "saving 1")
+		checkQuiet(engine)
+	end)
+
+	test("what was left pending arrives with the player, before their progress has been read", function()
+		local data = known({ Sparks = 5 })
+		local engine, server = start({ Data = data, Studio = false, Changes = PRODUCTS }, {})
+		data.Failures = 2 -- it takes a few seconds to read it
+		local ana = engine:Join({ Name = "Ana", UserId = 1 })
+		local purchase = engine:Pay(ana, 1000149)
+		engine:Run(0.5)
+		check.that(not purchase.Granted, "too soon")
+		-- Roblox does not tell again until the next visit: once has to be enough.
+		engine:Run(12)
+		check.equal(purchase.Told, 1)
+		check.that(purchase.Granted, "it was told that it would have to wait for another visit")
+		check.that(savedOf(server, ana).Owned.Neon)
+		check.equal(savedOf(server, ana).Sparks, 5)
+		-- And whoever leaves meanwhile gets it the next time.
+		data.Failures = 3
+		local beto = engine:Join({ Name = "Beto", UserId = 2 })
+		local other = engine:Pay(beto, 1000149)
+		engine:Run(0.5)
+		engine:Leave(beto)
+		engine:Run(2)
+		check.that(not other.Granted, "to nobody")
+		check.that(data.Stores.Progress1.player_2 == nil or not data.Stores.Progress1.player_2.Owned.Neon)
 		checkQuiet(engine)
 	end)
 

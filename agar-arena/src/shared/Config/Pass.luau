@@ -77,7 +77,7 @@ local SEASONS: { Season } = {
 
 return {
 	Tiers = 20,
-	Points = 1200, -- for each tier; every point of experience gives one
+	Points = 1800, -- for each tier; every point of experience gives one
 	FinalDays = 7, -- at the end of the season
 	FinalBoost = 2, -- points during those days, compared with the others
 
@@ -93,18 +93,18 @@ return {
 		sparks(0), -- cosmetic
 		chests("BronzeChest", 1),
 		sparks(150),
-		tickets(2),
+		tickets(1),
 		chests("SilverChest", 1),
 		sparks(200),
 		chests("BronzeChest", 2),
-		tickets(2),
+		tickets(1),
 		sparks(200),
 		chests("SilverChest", 1),
 		sparks(0), -- cosmetic
-		tickets(3),
+		tickets(2),
 		sparks(250),
 		chests("SilverChest", 1),
-		tickets(3),
+		tickets(2),
 		chests("GoldChest", 1),
 	},
 	Seasons = SEASONS,

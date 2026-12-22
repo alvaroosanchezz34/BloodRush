@@ -8,9 +8,9 @@
 return {
 	-- Price:  of an item of this rarity when it is sold on its own.
 	-- Refund: sparks given back for one that the player already has.
-	{ Id = "Common", Price = 150, Refund = 15 },
-	{ Id = "Rare", Price = 400, Refund = 35 },
-	{ Id = "Epic", Price = 1000, Refund = 90 },
-	{ Id = "Legendary", Price = 2500, Refund = 250 },
-	{ Id = "Mythic", Price = 5000, Refund = 600 },
+	{ Id = "Common", Price = 200, Refund = 20 },
+	{ Id = "Rare", Price = 500, Refund = 50 },
+	{ Id = "Epic", Price = 1250, Refund = 125 },
+	{ Id = "Legendary", Price = 3000, Refund = 300 },
+	{ Id = "Mythic", Price = 6000, Refund = 600 },
 }

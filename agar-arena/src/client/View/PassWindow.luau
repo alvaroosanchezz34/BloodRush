@@ -323,11 +323,11 @@ function PassWindow.new(parent: Instance, actions: Actions): PassWindow
 				end
 			end
 
-			local hasProduct = state.Price ~= ""
-			product.Button.Visible = hasProduct and not term.Premium
+			local isComplete = Pass.isComplete(seasonIndex, state.Profile.Owned)
+			product.Button.Visible = state.Price ~= "" and not term.Premium and not isComplete
 			premiumNote.Visible = not product.Button.Visible
-			if term.Premium then
-				premium.Show("Off", say("PremiumActive"), "Check")
+			if term.Premium or isComplete then
+				premium.Show("Off", say(if term.Premium then "PremiumActive" else "PremiumOwned"), "Check")
 				premiumNote.Text = ""
 			else
 				premium.ShowPrice(PASS.Sparks, state.Profile.Sparks, true)

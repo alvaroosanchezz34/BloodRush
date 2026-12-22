@@ -37,9 +37,11 @@ export type Mode = {
 	Whirlpools: number, -- how many of Hazards.Whirlpools.Orbits
 	Population: number, -- players and wild cells together; players always fit
 	StartMass: number, -- of the cells of a player
+	WildMass: number, -- the most that a wild cell appears with, times StartMass
 	MaxPieces: number, -- cells that each one can have at once
 	Speed: number, -- times the usual one
 	Merge: number, -- times the usual wait before joining again
+	Decay: number, -- times the usual loss of mass of the big ones
 	Experience: number, -- times the usual one
 	Ranked: boolean, -- whether it counts for the biggest cells ever
 	Teams: number, -- 0: everybody for themselves
@@ -55,9 +57,11 @@ local LIST: { Mode } = {
 		Whirlpools = 3,
 		Population = 24,
 		StartMass = 20,
+		WildMass = 6,
 		MaxPieces = 8,
 		Speed = 1,
 		Merge = 1,
+		Decay = 1,
 		Experience = 1,
 		Ranked = true,
 		Teams = 0,
@@ -71,9 +75,11 @@ local LIST: { Mode } = {
 		Whirlpools = 3,
 		Population = 24,
 		StartMass = 30,
+		WildMass = 4,
 		MaxPieces = 8,
 		Speed = 1,
 		Merge = 1,
+		Decay = 1,
 		Experience = 1,
 		Ranked = false,
 		Teams = 3,
@@ -95,19 +101,21 @@ local LIST: { Mode } = {
 		Whirlpools = 0,
 		Population = 24,
 		StartMass = 40,
+		WildMass = 1.25,
 		MaxPieces = 8,
 		Speed = 1.1,
 		Merge = 0.7,
+		Decay = 1,
 		Experience = 1,
 		Ranked = false,
 		Teams = 0,
 		Round = {
-			Seconds = 240,
+			Seconds = 200,
 			PauseSeconds = 9,
 			LastStanding = true,
 			GatherSeconds = 10,
 			JoinSeconds = 20,
-			Closing = { AfterSeconds = 40, Seconds = 160, Radius = 70 },
+			Closing = { AfterSeconds = 30, Seconds = 130, Radius = 70 },
 			Prizes = { 200, 120, 80, 60, 60, 40, 40, 40, 25, 25 },
 		},
 	},
@@ -119,10 +127,12 @@ local LIST: { Mode } = {
 		Whirlpools = 2,
 		Population = 20,
 		StartMass = 60,
+		WildMass = 4,
 		MaxPieces = 12,
 		Speed = 1.3,
 		Merge = 0.35,
-		Experience = 0.6,
+		Decay = 8,
+		Experience = 1.5, -- nobody gets as big as in the others
 		Ranked = false,
 		Teams = 0,
 		Round = nil,

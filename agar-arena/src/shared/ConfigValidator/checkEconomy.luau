@@ -134,7 +134,6 @@ local function checkShop(config: any, items: { [string]: any }, check: Check)
 		checkOdds(items, chest.Id, "Chest", chest.Odds, check)
 		check(#(config.Theme.Chests[chest.Id] or {}) == 2, `Theme.Chests.{chest.Id} needs two colours`)
 	end
-	checkNumber(check, "Shop.NewFrom", shop.NewFrom, 1, #config.Rarities + 1, true)
 	checkGacha(config, items, check)
 	checkOffers(config, items, check)
 	checkGoods(config, items, "Shop.Welcome", shop.Welcome, check)

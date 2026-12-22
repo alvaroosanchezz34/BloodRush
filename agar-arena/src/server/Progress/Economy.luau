@@ -45,7 +45,7 @@ export type Outcome = {
 	Points: number, -- for the pass
 	Record: boolean, -- a new personal best
 	Missions: { { Period: string, Index: number } }, -- finished with this life
-	Won: { Won }, -- for the levels reached
+	Won: { Won }, -- for the levels reached, and what was left of the last season
 }
 
 local ECONOMY = Config.Economy
@@ -127,6 +127,17 @@ local function claim(profile: Profile, term: Choices.Term): ({ Won }, boolean)
 	return won, true
 end
 
+-- What was completed in the pass of a month that has ended and nobody claimed. It has to be
+-- given before anything of the new month is written: from then on only that one is remembered.
+local function closeMonth(profile: Profile, now: number): { Won }
+	local month = profile:View().Month
+	return if month.Period < Calendar.period("Month", now) then (claim(profile, month)) else {}
+end
+
+local function append(won: { Won }, more: { Won })
+	table.move(more, 1, #more, #won + 1, won)
+end
+
 -- The prizes of the levels that have been reached and not paid yet.
 local function payLevels(profile: Profile): { Won }
 	local level, paid = Levels.of(profile:View().Experience), profile:LevelPaid()
@@ -158,13 +169,8 @@ function Economy.settle(profile: Profile, now: number): { Won }
 	elseif profile:IsNew() then
 		won = give(profile, SHOP.Welcome)
 	end
-	local month = profile:View().Month
-	if month.Period < Calendar.period("Month", now) then
-		local left = claim(profile, month)
-		table.move(left, 1, #left, #won + 1, won)
-	end
-	local levels = payLevels(profile)
-	table.move(levels, 1, #levels, #won + 1, won)
+	append(won, closeMonth(profile, now))
+	append(won, payLevels(profile))
 	return won
 end
 
@@ -197,7 +203,7 @@ local function finishMissions(profile: Profile, now: number, outcome: Outcome)
 			if not term.Done[key] and (term.Counts[mission.Stat] or 0) >= mission.Goal then
 				mark(profile, period, now, { Done = { [key] = true } })
 				give(profile, { Goods.sparks(mission.Sparks) })
-				outcome.Points += mission.Points
+				outcome.Points += Pass.points(mission.Points, now)
 				outcome.Sparks += mission.Sparks
 				table.insert(outcome.Missions, { Period = period, Index = index })
 			end
@@ -207,6 +213,7 @@ end
 
 -- Adds a finished life.
 function Economy.finishLife(profile: Profile, life: Levels.Life, now: number): Outcome
+	local left = closeMonth(profile, now)
 	local before = profile:View()
 	local mode, counts = Config.Modes[life.Mode], countsOf(life)
 	local earned = Levels.worth(life, Economy.bonus(profile, now))
@@ -220,7 +227,7 @@ function Economy.finishLife(profile: Profile, life: Levels.Life, now: number): O
 		Points = Pass.points(earned, now),
 		Record = best > before.BestMass and before.BestMass > 0,
 		Missions = {},
-		Won = {},
+		Won = left,
 	}
 	profile:Change({
 		Experience = earned,
@@ -240,7 +247,7 @@ function Economy.finishLife(profile: Profile, life: Levels.Life, now: number): O
 	end
 	finishMissions(profile, now, outcome)
 	mark(profile, "Month", now, { Points = outcome.Points })
-	outcome.Won = payLevels(profile)
+	append(outcome.Won, payLevels(profile))
 	return outcome
 end
 
@@ -322,21 +329,24 @@ end
 
 -- The premium track of this month, with sparks.
 function Economy.buyPass(profile: Profile, now: number): ({ Won }?, string?)
-	if Choices.term(profile:View(), "Month", now).Premium then
+	local view = profile:View()
+	local term = Choices.term(view, "Month", now)
+	if term.Premium or Pass.isComplete(Pass.season(term.Period), view.Owned) then
 		return nil, "Owned"
 	elseif not pay(profile, PASS.Sparks) then
 		return nil, "Sparks"
 	end
-	profile:Change({ Month = Economy.premium(now) })
-	return {}, nil
+	return Economy.openPremium(profile, now), nil
 end
 
 -- Everything that is completed in the pass and has not been claimed.
 function Economy.claimPass(profile: Profile, now: number): ({ Won }?, string?)
-	local won, any = claim(profile, Choices.term(profile:View(), "Month", now))
-	if not any then
+	local won = closeMonth(profile, now)
+	local more, any = claim(profile, Choices.term(profile:View(), "Month", now))
+	if not any and #won == 0 then
 		return nil, "Gone"
 	end
+	append(won, more)
 	return won, nil
 end
 
@@ -362,9 +372,11 @@ function Economy.redeem(profile: Profile, text: string, now: number): ({ Won }?,
 	return give(profile, code.Goods), nil
 end
 
--- The change that opens the premium track of this month.
-function Economy.premium(now: number): Profile.Data
-	return { Period = Calendar.period("Month", now), Premium = true }
+-- Opens the premium track of this month, which has been paid.
+function Economy.openPremium(profile: Profile, now: number): { Won }
+	local won = closeMonth(profile, now)
+	mark(profile, "Month", now, { Premium = true })
+	return won
 end
 
 function Economy.givePack(profile: Profile, pack: Shop.Pack): { Won }
@@ -383,8 +395,8 @@ function Economy.deliver(profile: Profile, product: number, receipt: string, now
 	elseif product == 0 then
 		return nil
 	elseif product == PASS.Product then
-		profile:Change({ Receipts = { [receipt] = true }, Month = Economy.premium(now) })
-		return {}
+		profile:Change({ Receipts = { [receipt] = true } })
+		return Economy.openPremium(profile, now)
 	end
 	for _, pack in SHOP.Packs do
 		if pack.Product == product then

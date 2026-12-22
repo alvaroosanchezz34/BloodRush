@@ -127,7 +127,7 @@ local function write(session: Session, entry: Entry): boolean
 	local changes = entry.Profile:BeginSave()
 	local ok, raw = Stores.attempt(`saving {userId}`, function()
 		return current:UpdateAsync(keyOf(userId), function(old: any)
-			return Profile.merge(Profile.read(old), changes), { userId }
+			return Profile.save(old, changes), { userId }
 		end)
 	end)
 	local wasKnown = entry.Profile.Known

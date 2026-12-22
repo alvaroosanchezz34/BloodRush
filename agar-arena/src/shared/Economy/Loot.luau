@@ -94,19 +94,18 @@ local function draw(items: { Items.Item }, rarity: number, owned: Owned, random:
 			options = special
 		end
 	end
-	if rarity >= SHOP.NewFrom then
-		local function isNew(item: Items.Item): boolean
-			return not owned[item.Id]
-		end
-		local new = keep(options, isNew)
-		if #new == 0 then
-			-- Everything in the featured collection is already owned: something from another.
-			new = keep(items, function(item)
-				return item.Rarity == rarity and isNew(item)
-			end)
-		end
-		options = if #new > 0 then new else options
+	-- Nothing is repeated while there is something new.
+	local function isNew(item: Items.Item): boolean
+		return not owned[item.Id]
 	end
+	local new = keep(options, isNew)
+	if #new == 0 then
+		-- Everything in the featured collection is already owned: something from another.
+		new = keep(items, function(item)
+			return item.Rarity == rarity and isNew(item)
+		end)
+	end
+	options = if #new > 0 then new else options
 	local item = options[math.floor(random() * #options) + 1]
 	return {
 		Item = item.Id,

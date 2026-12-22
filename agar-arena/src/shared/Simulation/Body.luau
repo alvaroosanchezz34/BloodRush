@@ -223,7 +223,7 @@ local function move(piece: Piece, tick: number, intent: Intent.Intent, ground: G
 	local spare = math.max(piece.Mass - CELL.StartMass, 0)
 	local drained = spare * drain * TICK_SECONDS
 	if spare > 0 then
-		Body.setMass(piece, piece.Mass - spare * DECAY - drained)
+		Body.setMass(piece, piece.Mass - spare * DECAY * ground.Rules.Decay - drained)
 	end
 	if drained > 0 then
 		observer.Drained(piece, drained, whirlpool)

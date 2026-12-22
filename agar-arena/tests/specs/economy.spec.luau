@@ -185,27 +185,33 @@ return function(test)
 		end
 	end)
 
-	test("the best things are not repeated while there is something new", function()
-		local random, owned, legendaries = dice(5), {}, Items.from("Chest")
-		local missing = 0
-		for _, item in legendaries do
-			if item.Rarity >= SHOP.NewFrom then
+	test("nothing is repeated while there is something new of its rarity", function()
+		local function empty(source: string, turn: (owned: any) -> any)
+			local owned, missing = {}, 0
+			for _ in Items.from(source) do
 				missing += 1
 			end
-		end
-		for _ = 1, 20000 do
-			local prize = Loot.open("GoldChest", owned, random)
-			if prize.Rarity >= SHOP.NewFrom then
+			for _ = 1, 20000 do
+				local prize = turn(owned)
 				local left = 0
-				for _, item in legendaries do
+				for _, item in Items.from(source) do
 					left += if item.Rarity == prize.Rarity and not owned[item.Id] then 1 else 0
 				end
 				check.equal(prize.Refund, if left > 0 then 0 else Config.Rarities[prize.Rarity].Refund)
 				missing -= if left > 0 then 1 else 0
+				owned[prize.Item] = true
 			end
-			owned[prize.Item] = true
+			check.equal(missing, 0, `what never came out of the {source}`)
 		end
-		check.equal(missing, 0, "what never came out")
+		local random, luck = dice(5), table.create(#SHOP.Gacha.Guarantees, 0)
+		empty("Chest", function(owned)
+			return Loot.open(if random() < 0.5 then "SilverChest" else "GoldChest", owned, random)
+		end)
+		empty("Gacha", function(owned)
+			local prize
+			prize, luck = Loot.pull(owned, luck, 1, random)
+			return prize
+		end)
 	end)
 
 	test("the guarantees of the gachapon are kept", function()
@@ -621,6 +627,46 @@ return function(test)
 		check.equal(#Economy.settle(profile, NOW), 0, "twice")
 		check.equal(Choices.term(profile:View(), "Month", NOW).Points, 0)
 		check.equal(Choices.term(profile:View(), "Month", NOW).Premium, false)
+	end)
+
+	test("a season that has just ended is given whatever is the first thing of the new one", function()
+		local month = Calendar.period("Month", NOW)
+		local first = PASS.Seasons[Pass.season(month - 1)].Premium[1]
+		local actions: { [string]: (profile: any) -> { any } } = {
+			life = function(profile)
+				return Economy.finishLife(profile, life({ Seconds = 1 }), NOW).Won
+			end,
+			claim = function(profile)
+				return (Economy.claimPass(profile, NOW))
+			end,
+			premium = function(profile)
+				return (Economy.buyPass(profile, NOW))
+			end,
+		}
+		for name, act in actions do
+			local ended = { Period = month - 1, Points = PASS.Points, Premium = true }
+			local profile = player(PASS.Sparks, { Month = ended })
+			check.equal(#act(profile), 2, `given by {name}`)
+			check.that(profile:View().Owned[first], `{first} is lost with {name}`)
+			check.equal(#Economy.settle(profile, NOW), 0, "twice")
+		end
+	end)
+
+	test("the premium track is not sold to whoever already has everything in it", function()
+		local month = Calendar.period("Month", NOW)
+		local season = Pass.season(month)
+		local owned = {}
+		for _, id in PASS.Seasons[season].Premium do
+			owned[id] = true
+		end
+		local profile = player(PASS.Sparks, { Owned = owned })
+		check.equal(select(2, Economy.buyPass(profile, NOW)), "Owned")
+		check.equal(profile:View().Sparks, PASS.Sparks, "sparks")
+		local last = PASS.Seasons[season].Premium[PASS.Tiers]
+		owned[last] = nil
+		profile = player(PASS.Sparks, { Owned = owned })
+		check.equal(#Economy.buyPass(profile, NOW), 0)
+		check.equal(profile:View().Month.Premium, true)
 	end)
 
 	test("nothing that can be paid with Robux ends up in sparks", function()

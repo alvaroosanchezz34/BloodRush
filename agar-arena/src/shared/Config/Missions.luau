@@ -24,7 +24,7 @@ local DAY: Group = {
 	Sparks = 40,
 	Kinds = {
 		{ Stat = "Pellets", Goals = { 300, 450, 600 } },
-		{ Stat = "Absorbed", Goals = { 8, 12, 16 } },
+		{ Stat = "Absorbed", Goals = { 5, 8, 12 } },
 		{ Stat = "Seconds", Goals = { 600, 900 } },
 		{ Stat = "BestMass", Goals = { 400, 600, 900 } }, -- in a single life
 		{ Stat = "KingSeconds", Goals = { 40, 60 } },
@@ -38,7 +38,7 @@ local WEEK: Group = {
 	Sparks = 150,
 	Kinds = {
 		{ Stat = "Pellets", Goals = { 2500, 3500 } },
-		{ Stat = "Absorbed", Goals = { 60, 90 } },
+		{ Stat = "Absorbed", Goals = { 40, 60 } },
 		{ Stat = "Seconds", Goals = { 3600, 5400 } },
 		{ Stat = "BestMass", Goals = { 1500, 2000 } },
 		{ Stat = "KingSeconds", Goals = { 240, 420 } },

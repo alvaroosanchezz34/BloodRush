@@ -30,6 +30,6 @@ return {
 	Levels = {
 		First = 60,
 		Step = 35,
-		Max = 50,
+		Max = 99,
 	},
 }

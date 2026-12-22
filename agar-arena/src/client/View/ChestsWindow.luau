@@ -339,7 +339,7 @@ function ChestsWindow.new(parent: Instance, actions: Actions): ChestsWindow
 		TextSize = 13,
 		TextColor3 = COLORS.MutedText,
 		TextWrapped = true,
-		Text = say("LootNote", { rarity = say("Rarity" .. Config.Rarities[SHOP.NewFrom].Id) }),
+		Text = say("LootNote"),
 		Parent = window.Content,
 	})
 	local tabs: Tabs.Tabs

@@ -129,7 +129,7 @@ return function(test)
 			end
 			check.equal(world(ana).Ground.Mode, index, "the arena that is behind")
 		end
-		check.equal(menu.About.Text, "A small arena where everything is faster and you can divide much more.")
+		check.equal(menu.About.Text, "Small, fast and wild: divide much more, but never stop eating.")
 		play.join(engine, ana)
 		check.equal(world(ana).Ground.Mode, #Config.Modes)
 		checkQuiet(engine)
@@ -527,7 +527,8 @@ return function(test)
 		check.equal(summary.Experience.Amount.Text, `+{experience}`)
 		check.equal(summary.Pass.Amount.Text, `+{profile.Month.Points}`)
 		check.equal(profile.Month.Points, experience + 150, "points for the pass, with the mission")
-		local sparks = math.floor(experience * 0.2) + 40 -- of the life and of the mission
+		local perExperience = server:Require("Shared/Config").Economy.SparksPerExperience
+		local sparks = math.floor(experience * perExperience) + 40 -- of the life and of the mission
 		check.equal(summary.Sparks.Amount.Text, `+{sparks}`)
 		check.equal(profile.Sparks, sparks + 40, "with the prize of the level")
 		local done = {}

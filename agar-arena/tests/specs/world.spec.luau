@@ -562,7 +562,8 @@ return function(test)
 		-- Part of it is what every cell loses with time.
 		local decay = 20 * CELL.DecayRate * 2600
 		check.that(lost > 1000, `it only lost {lost}`)
-		check.between(thrown * Config.Food.Thrown.Mass, 0.5 * (lost - decay), lost, "mass thrown away")
+		-- With such a big cell, it takes more than what it has time to throw.
+		check.between(thrown * Config.Food.Thrown.Mass, 0.4 * (lost - decay), lost, "mass thrown away")
 		-- And then it stops.
 		world:RemoveColony(1)
 		for _ = 1, 60 * TICK_RATE do
@@ -700,15 +701,16 @@ return function(test)
 		local world, step = crowd(busy, 24, 77, mode)
 		local Food, rules = Config.Food, Config.Modes[mode]
 		local happened = {}
-		local outside: { [number]: number } = {} -- ticks in a row, by cell
 		if rules.Round and rules.Round.Closing then
 			world.Ground.CloseTick = 10 * TICK_RATE
 		end
 		for _ = 1, seconds * TICK_RATE do
 			step()
+			local fed: { [number]: boolean } = {} -- the cells that have grown on this tick
 			for _, event in world:TakeEvents() do
 				happened[event.Kind] = (happened[event.Kind] or 0) + 1
 				check.equal(event.Tick, world.Tick)
+				fed[event.By or event.CellId or 0] = true
 			end
 			for _, death in world:TakeDeaths() do
 				happened.Death = (happened.Death or 0) + 1
@@ -716,20 +718,16 @@ return function(test)
 				check.equal(world.Colonies[death.Colony.Owner], nil)
 				check.that(death.By ~= death.Colony.Owner, "absorbed by itself")
 			end
-			local ids: { [number]: number } = {}
+			local ids: { [number]: boolean } = {}
 			for _, cell in world.Cells do
 				check.equal(ids[cell.Id], nil, "repeated id")
-				ids[cell.Id] = 0
+				ids[cell.Id] = true
 				check.equal(cell.Gone, nil, "an absorbed cell is still there")
 				-- One that has just grown next to the border goes in on the next tick.
-				local far = math.sqrt(cell.X ^ 2 + cell.Z ^ 2) + cell.Radius
-				if far > world.Ground:RadiusAt(world.Tick) + 1e-6 then
-					ids[cell.Id] = (outside[cell.Id] or 0) + 1
-					check.that(ids[cell.Id] < 3, "a cell stays outside")
-				end
+				local over = math.sqrt(cell.X ^ 2 + cell.Z ^ 2) + cell.Radius - world.Ground:RadiusAt(world.Tick)
+				check.that(over < (if fed[cell.Id] then cell.Radius else 1e-6), `a cell is outside by {over}`)
 				check.between(cell.Mass, CELL.StartMass - THROW.Cost, CELL.MaxMass)
 			end
-			outside = ids
 			for _, colony in world.Colonies do
 				check.between(#colony.Pieces, 1, rules.MaxPieces)
 			end

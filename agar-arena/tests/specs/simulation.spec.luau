@@ -388,7 +388,7 @@ return function(test)
 
 	-- The rules of each mode
 
-	test("each mode has its own speed, its own cells and its own wait to join", function()
+	test("each mode has its own speed, its own cells, its own wait to join and its own hunger", function()
 		for mode, rules in Config.Modes do
 			local ground = Ground.new(mode)
 			local fast = body({ 0, 0, 200 })
@@ -406,6 +406,12 @@ return function(test)
 			local seconds = CELL.Merge.Seconds + CELL.Merge.SecondsPerRadius * CellMath.radius(100)
 			local waited = (pair.Pieces[1].MergeTick - 1) / RATE
 			check.near(waited, seconds * rules.Merge, 0.02, `wait to join in {rules.Id}`)
+
+			local big = body({ 0, 0, CELL.StartMass + 1000 })
+			run(big, 0, 10 * RATE, 0, 0, 0, nil, ground)
+			local lost = CELL.StartMass + 1000 - big.Pieces[1].Mass
+			local rate = CELL.DecayRate * rules.Decay
+			check.near(lost, 1000 * (1 - math.exp(-rate * 10)), 0.5, `mass lost in {rules.Id}`)
 		end
 	end)
 
