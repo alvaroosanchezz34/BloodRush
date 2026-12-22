@@ -8,7 +8,7 @@
 return {
 	FieldOfView = 50, -- vertical, degrees
 
-	-- viewHeight = BaseViewHeight * (radius / startRadius) ^ ZoomExponent
+	-- viewHeight = BaseViewHeight * (sum of the radii of the cells / startRadius) ^ ZoomExponent
 	BaseViewHeight = 96,
 	ZoomExponent = 0.45,
 	MaxViewHeight = 620,
@@ -23,9 +23,12 @@ return {
 	-- A new cell starts zoomed out by this factor and eases in.
 	SpawnZoomOut = 1.7,
 
-	-- Slow orbit shown behind the start screen.
+	-- Behind the menu, the camera watches the biggest player from farther than they do. When
+	-- there is nobody it drifts slowly over the arena.
 	Menu = {
-		ViewHeight = 380,
+		ViewHeight = 380, -- at least
+		Distance = 1.15, -- compared with what the watched player sees
+		FollowRate = 1.5,
 		OrbitRadius = 170,
 		OrbitSeconds = 80,
 	},

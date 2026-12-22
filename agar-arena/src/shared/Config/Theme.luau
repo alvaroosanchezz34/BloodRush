@@ -49,20 +49,37 @@ return {
 		{ rgb(255, 122, 196), rgb(88, 236, 168) },
 		{ rgb(255, 206, 84) },
 	},
+	Thrown = rgb(255, 244, 214), -- thrown mass; towards the colour of whoever throws it
+
+	Crystal = {
+		Outer = rgb(120, 236, 255),
+		Inner = rgb(226, 252, 255),
+		Heart = rgb(70, 120, 214),
+	},
+	Whirlpool = {
+		Eye = rgb(3, 4, 10),
+		Edge = rgb(44, 32, 104),
+		Arm = rgb(120, 92, 255),
+		ArmTip = rgb(236, 78, 176),
+	},
+	Crown = rgb(255, 205, 76),
+	Jewel = rgb(255, 92, 122),
 
 	-- Proportions of a cell, as fractions of its radius.
 	CellStyle = {
 		Halo = 1.17,
-		HaloTransparency = 0.94, -- of each of the three discs that form it
-		OwnHaloTransparency = 0.87, -- the player's own cell stands out a little
+		HaloTransparency = 0.83,
+		OwnHaloTransparency = 0.66, -- the player's own cells stand out a little
 		Body = 0.9, -- the ring left outside the body is the membrane
 		MembraneShade = 0.38, -- how much the membrane is darkened
 		Core = 0.36,
 		CoreTint = 0.42, -- how much the nucleus is lightened
 		CoreLean = 0.24, -- how far the nucleus leans at full speed
 		Gloss = 0.15,
-		GlossOffset = 0.42,
+		GlossOffset = 0.5,
 		GlossTransparency = 0.45,
+		Shield = 1.16, -- the ring around a protected cell
+		ShieldTransparency = 0.35,
 		NameOffset = 1.15, -- where the name begins, under the cell
 	},
 
@@ -75,6 +92,9 @@ return {
 		AccentStart = rgb(38, 214, 226),
 		AccentEnd = rgb(148, 84, 240),
 		AccentText = rgb(8, 11, 26),
+		Gold = rgb(255, 205, 76),
+		Danger = rgb(255, 96, 112),
+		Positive = rgb(96, 232, 156),
 	},
 
 	Fonts = {

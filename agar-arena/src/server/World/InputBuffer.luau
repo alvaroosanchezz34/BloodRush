@@ -1,11 +1,12 @@
 --!strict
 --[[
 	InputBuffer
-	Inputs received from one player, waiting for the tick they were made for.
+	Intents received from one player, waiting for the tick they were made for.
 
-	The server consumes exactly one input per tick, whatever the client sends: flooding or
-	delaying packets can never make a cell move faster. When an input is missing the last
-	one is held, so a lost packet is invisible; a player that stays silent eventually stops.
+	The server consumes exactly one intent per tick, whatever the client sends: flooding or
+	delaying packets can never make a cell move faster. When one is missing the last place
+	is held, so a lost packet is invisible and a player that stays silent stops there. An
+	action that arrives late is done late, but only once.
 
 	It also measures how early inputs arrive. That number goes back to the client, which
 	speeds its clock up or down so that inputs arrive just in time (see TickClock).
@@ -13,13 +14,12 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local InputCodec = require(ReplicatedStorage.Shared.Net.InputCodec)
+local Shared = ReplicatedStorage.Shared
+local Config = require(Shared.Config)
+local InputCodec = require(Shared.Net.InputCodec)
+local Intent = require(Shared.Simulation.Intent)
 
 local MAX_LEAD = Config.Net.MaxInputLead
-local HOLD_TICKS = Config.Net.InputHoldTicks
-
-type Direction = { X: number, Z: number }
 
 local InputBuffer = {}
 InputBuffer.__index = InputBuffer
@@ -27,21 +27,25 @@ InputBuffer.__index = InputBuffer
 export type InputBuffer = typeof(setmetatable(
 	{} :: {
 		_consumedTick: number, -- last tick already simulated
-		_pending: { [number]: Direction },
-		_held: Direction,
+		_pending: { [number]: Intent.Intent },
+		_heldX: number,
+		_heldZ: number,
 		_heldTick: number,
+		_lateActions: number,
 		_lead: number?, -- smallest lead since TakeLead was last called
 	},
 	InputBuffer
 ))
 
--- `tick` is the last tick the server has simulated.
-function InputBuffer.new(tick: number): InputBuffer
+-- `tick` is the last tick the server has simulated and (x, z) the place of the new cell.
+function InputBuffer.new(tick: number, x: number, z: number): InputBuffer
 	return setmetatable({
 		_consumedTick = tick,
 		_pending = {},
-		_held = { X = 0, Z = 0 },
+		_heldX = x,
+		_heldZ = z,
 		_heldTick = tick,
+		_lateActions = 0,
 		_lead = nil :: number?,
 	}, InputBuffer)
 end
@@ -53,30 +57,30 @@ function InputBuffer.Receive(self: InputBuffer, packet: InputCodec.InputPacket)
 		return -- the client clock is far ahead; the reported lead will make it restart
 	end
 
-	for index = 1, packet.Count do
-		local tick = packet.Tick - index + 1
+	for index = #packet.Intents, 1, -1 do -- from the oldest to the newest
+		local intent, tick = packet.Intents[index], packet.Tick - index + 1
 		if tick > self._consumedTick then
-			self._pending[tick] = { X = packet.X[index], Z = packet.Z[index] }
+			self._pending[tick] = intent
 		elseif tick > self._heldTick then
 			-- Too late for its own tick, but still newer than what is being held.
-			self._held = { X = packet.X[index], Z = packet.Z[index] }
-			self._heldTick = tick
+			self._heldX, self._heldZ, self._heldTick = intent.X, intent.Z, tick
+			self._lateActions = bit32.bor(self._lateActions, intent.Actions)
 		end
 	end
 end
 
--- Returns the direction to use on `tick`. Call it once per tick, in order.
-function InputBuffer.Consume(self: InputBuffer, tick: number): (number, number)
+-- Returns the place and the actions for `tick`. Call it once per tick, in order.
+function InputBuffer.Consume(self: InputBuffer, tick: number): (number, number, number)
 	self._consumedTick = tick
-	local direction = self._pending[tick]
-	if direction then
+	local actions = self._lateActions
+	self._lateActions = 0
+	local intent = self._pending[tick]
+	if intent then
 		self._pending[tick] = nil
-		self._held = direction
-		self._heldTick = tick
-	elseif tick - self._heldTick > HOLD_TICKS then
-		return 0, 0
+		self._heldX, self._heldZ, self._heldTick = intent.X, intent.Z, tick
+		actions = bit32.bor(actions, intent.Actions)
 	end
-	return self._held.X, self._held.Z
+	return self._heldX, self._heldZ, actions
 end
 
 -- How many ticks early inputs arrived since the last call (negative means late), or nil

@@ -10,15 +10,20 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Body = require(Shared.Simulation.Body)
 local RateLimiter = require(Shared.Util.RateLimiter)
 local Remotes = Shared.Remotes
 
+local LifeService = require(script.Parent.LifeService)
 local PlayerService = require(script.Parent.PlayerService)
+local ProgressService = require(script.Parent.ProgressService)
+local SimulationService = require(script.Parent.SimulationService)
 local SpawnService = require(script.Parent.SpawnService)
 
 type Session = PlayerService.Session
 
 local GROWTH = 1.5
+local LESSON = 500 -- experience
 local LIMIT = Config.Net.RateLimits.DevCommand
 
 local DevService = {
@@ -26,9 +31,11 @@ local DevService = {
 }
 
 local function scaleMass(session: Session, factor: number)
-	local cell = session.Cell
-	if cell then
-		cell.Mass = math.clamp(cell.Mass * factor, Config.Cell.StartMass, Config.Cell.MaxMass)
+	local colony = SimulationService.World.Colonies[session.Contender.Owner]
+	if colony then
+		for _, piece in colony.Pieces do
+			Body.setMass(piece, math.max(piece.Mass * factor, Config.Cell.StartMass))
+		end
 	end
 end
 
@@ -40,8 +47,21 @@ local COMMANDS: { [string]: (session: Session) -> () } = {
 		scaleMass(session, 1 / GROWTH)
 	end,
 	Respawn = function(session)
-		SpawnService:Despawn(session)
+		LifeService:Finish(session)
 		SpawnService:Spawn(session)
+	end,
+	-- As if a long life had ended.
+	Learn = function(session)
+		ProgressService:AddLife(session, {
+			BestMass = 0,
+			Pellets = 0,
+			Players = LESSON / Config.Contest.Experience.PerPlayer,
+			Wild = 0,
+			Seconds = 0,
+			KingSeconds = 0,
+			Dethroned = 0,
+			BestPlace = 0,
+		})
 	end,
 }
 

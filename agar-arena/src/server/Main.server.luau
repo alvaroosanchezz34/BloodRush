@@ -13,7 +13,7 @@ local Loader = require(Shared.Util.Loader)
 local Log = require(Shared.Util.Log)
 
 local log = Log.new("Main")
-log:info(`v{Config.Game.Version} ({Config.Game.Phase})`)
+log:info(`v{Config.Game.Version}`)
 
 local problems = ConfigValidator.validate(Config)
 for _, problem in problems do

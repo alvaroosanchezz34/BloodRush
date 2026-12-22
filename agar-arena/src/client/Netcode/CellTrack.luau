@@ -1,7 +1,7 @@
 --!strict
 --[[
 	CellTrack
-	Recent snapshots of another player's cell. Drawing it between two of them gives a fluid
+	Recent snapshots of a cell of somebody else. Drawing it between two of them gives a fluid
 	movement. When snapshots stop arriving the cell glides on for a moment; if it turns out
 	that it went elsewhere, the difference fades out instead of appearing as a jump.
 ]]
@@ -55,6 +55,22 @@ end
 function CellTrack._position(self: CellTrack, tick: number): (number, number)
 	local from, to, progress = self:_segment(tick)
 	return from.X + (to.X - from.X) * progress, from.Z + (to.Z - from.Z) * progress
+end
+
+-- Where it was on a tick, without drawing it: position and radius.
+function CellTrack.At(self: CellTrack, tick: number): (number, number, number)
+	local from, to, progress = self:_segment(tick)
+	local x, z = self:_position(tick)
+	return x, z, from.Radius + (to.Radius - from.Radius) * math.min(progress, 1)
+end
+
+-- First and last ticks that are known.
+function CellTrack.FirstTick(self: CellTrack): number
+	return self._points[1].Tick
+end
+
+function CellTrack.LastTick(self: CellTrack): number
+	return self._points[#self._points].Tick
 end
 
 -- Adds a snapshot. They must be added in order.

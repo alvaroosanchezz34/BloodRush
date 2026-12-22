@@ -2,7 +2,7 @@
 --[[
 	DebugController
 	F3 shows performance and network figures. In Roblox Studio there are also keys to try
-	things that need other players or later phases: L grow, K shrink, R respawn.
+	things without having to earn them: L grow, K shrink, R respawn, X experience.
 ]]
 
 local Players = game:GetService("Players")
@@ -12,9 +12,11 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Body = require(Shared.Simulation.Body)
 
 local create = require(script.Parent.Parent.View.create)
 local FoodViewController = require(script.Parent.FoodViewController)
+local QualityController = require(script.Parent.QualityController)
 local WorldController = require(script.Parent.WorldController)
 
 local REFRESH_SECONDS = 0.25
@@ -23,6 +25,7 @@ local STUDIO_COMMANDS: { [Enum.KeyCode]: string } = {
 	[Enum.KeyCode.L] = "Grow",
 	[Enum.KeyCode.K] = "Shrink",
 	[Enum.KeyCode.R] = "Respawn",
+	[Enum.KeyCode.X] = "Learn",
 }
 
 local localPlayer = Players.LocalPlayer
@@ -45,16 +48,17 @@ local function describe(frameTime: number): string
 	local lines = {
 		`{Config.Game.Title} {Config.Game.Version}`,
 		string.format(
-			"%.0f fps   %.0f ms ping   %d cells   %d pellets drawn",
+			"%.0f fps   quality %d   %.0f ms ping   %d cells   %d pellets drawn",
 			1 / frameTime,
+			QualityController.Level,
 			localPlayer:GetNetworkPing() * 1000,
 			cellCount,
 			FoodViewController.Shown
 		),
 	}
-	if WorldController.Own then
-		local speed = math.sqrt(prediction.VX ^ 2 + prediction.VZ ^ 2)
-		table.insert(lines, string.format("x %.0f   z %.0f   speed %.0f", prediction.X, prediction.Z, speed))
+	if WorldController.Playing then
+		local x, z = Body.center(prediction:Newest())
+		table.insert(lines, string.format("x %.0f   z %.0f", x, z))
 		table.insert(
 			lines,
 			string.format(
@@ -67,15 +71,15 @@ local function describe(frameTime: number): string
 		table.insert(lines, `corrections {prediction.Corrections}   restarts {prediction.Restarts}`)
 	end
 	if isStudio then
-		table.insert(lines, "L grow   K shrink   R respawn")
+		table.insert(lines, "L grow   K shrink   R respawn   X experience")
 	end
 	return table.concat(lines, "\n")
 end
 
 function DebugController.Init(_self: any)
 	label = create("TextLabel", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 12),
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 12, 1, -12),
 		AutomaticSize = Enum.AutomaticSize.XY,
 		BackgroundColor3 = Config.Theme.Ui.Panel,
 		BackgroundTransparency = Config.Theme.Ui.PanelTransparency,

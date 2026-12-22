@@ -1,127 +1,159 @@
 --!strict
 --[[
 	HudController
-	Decides what the interface shows: a connection message, the start screen or, while the
-	player has a cell, its mass and a short hint about the controls.
+	The least that a player needs while playing: their mass, how long they are protected
+	and, at the start of each life, a short hint about the controls.
 ]]
 
-local LocalizationService = game:GetService("LocalizationService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterGui = game:GetService("StarterGui")
-local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 
 local Fader = require(script.Parent.Parent.View.Fader)
-local HudView = require(script.Parent.Parent.View.HudView)
+local Ui = require(script.Parent.Parent.View.Ui)
+local say = require(script.Parent.Parent.View.say)
 local InputController = require(script.Parent.InputController)
+local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
 
+local COLORS = Config.Theme.Ui
+local FONTS = Config.Theme.Fonts
 local FADE_SECONDS = 0.35
-local HINT_SECONDS = 6
+local HINT_SECONDS = 7
 local FLASH_SECONDS = 0.4 -- the mass lights up for this long when it grows
 
-local UI = Config.Theme.Ui
-
--- Parts of the Roblox interface that mean nothing in this game.
-local HIDDEN_CORE_GUI = {
-	Enum.CoreGuiType.PlayerList,
-	Enum.CoreGuiType.Health,
-	Enum.CoreGuiType.Backpack,
-	Enum.CoreGuiType.EmotesMenu,
-}
-
-local language = string.sub(LocalizationService.RobloxLocaleId, 1, 2)
-local texts: { [string]: { [string]: string } } = Config.Text :: any
-local strings = texts[language] or texts.en
-
-local view: HudView.HudView
-local backdrop: Fader.Fader
-local menu: Fader.Fader
+local massValue: TextLabel
+local shieldText: TextLabel
+local hintText: TextLabel
+local keysText: TextLabel
 local mass: Fader.Fader
+local shield: Fader.Fader
 local hint: Fader.Fader
 
 local HudController = {
 	Priority = 50,
 	_hintTime = 0, -- seconds the hint has left on screen
 	_shownMass = -1,
+	_shownShield = -1,
 	_flash = 0, -- from 1 to 0 after growing
-	_screenSize = Vector2.zero,
 }
 
+local function buildMass(): Frame
+	massValue = Ui.text({
+		Name = "Value",
+		Size = UDim2.fromScale(1, 1),
+		Font = FONTS.Strong,
+		TextSize = 22,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+	return Ui.panel({
+		Name = "Mass",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -22),
+		Size = UDim2.fromOffset(164, 44),
+	}, {
+		Ui.pill(),
+		Ui.outline(),
+		Ui.group({
+			Name = "Content",
+			Position = UDim2.fromOffset(24, 0),
+			Size = UDim2.new(1, -48, 1, 0),
+		}, {
+			Ui.text({
+				Name = "Caption",
+				Size = UDim2.fromScale(1, 1),
+				TextSize = 13,
+				TextColor3 = COLORS.MutedText,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Text = say("Mass"),
+			}),
+			massValue,
+		}),
+	})
+end
+
+local function floatingText(name: string, above: number, size: number, color: Color3): TextLabel
+	return Ui.text({
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -above),
+		Size = UDim2.fromOffset(620, 26),
+		TextSize = size,
+		TextColor3 = color,
+	}, { Ui.textShadow() })
+end
+
 local function refresh()
-	local playing = WorldController.Own ~= nil
-	local connecting = not WorldController.Joined
-	backdrop:Set(not playing, FADE_SECONDS)
-	menu:Set(not playing and not connecting, FADE_SECONDS)
+	local playing, connecting = WorldController.Playing, not WorldController.Joined
 	mass:Set(playing, FADE_SECONDS)
+	keysText.Text = ""
 	if connecting then
-		view.Hint.Text = strings.Connecting
+		hintText.Text = say("Connecting")
 	elseif playing then
-		view.Hint.Text = if InputController.UsesTouch then strings.HintTouch else strings.HintPointer
+		hintText.Text = say(if InputController.UsesTouch then "HintTouch" else "HintPointer")
+		keysText.Text = if InputController.UsesTouch then "" else say("KeysPointer")
 		HudController._hintTime = HINT_SECONDS
 	end
 	hint:Set(connecting or playing, FADE_SECONDS)
 end
 
-local function play()
-	if WorldController.Joined and WorldController.Own == nil then
-		WorldController:RequestSpawn()
-	end
-end
-
 function HudController.Init(_self: any)
-	view = HudView.new(Players.LocalPlayer:WaitForChild("PlayerGui"), strings)
-	backdrop = Fader.new(view.Backdrop)
-	menu = Fader.new(view.Menu)
-	mass = Fader.new(view.Mass)
-	hint = Fader.new(view.Hint)
+	local massPanel = buildMass()
+	shieldText = floatingText("Shield", 74, 17, COLORS.AccentStart)
+	hintText = floatingText("Hint", 26, 18, COLORS.Text)
+	keysText = floatingText("Keys", 0, 15, COLORS.MutedText)
+	local hintGroup = Ui.group({
+		Name = "Hints",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -106),
+		Size = UDim2.fromOffset(620, 56),
+	}, { hintText, keysText })
+	for _, element in { massPanel, shieldText, hintGroup } :: { any } do
+		element.Parent = ScreenController.Canvas
+	end
+	mass, shield, hint = Fader.new(massPanel), Fader.new(shieldText), Fader.new(hintGroup)
 
-	view.Play.Activated:Connect(play)
-	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		if not processed and (input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.Space) then
-			play()
-		end
-	end)
 	WorldController.StateChanged:Connect(refresh)
 	InputController.SchemeChanged:Connect(refresh)
 	refresh()
 end
 
-function HudController.Start(_self: any)
-	for _, kind in HIDDEN_CORE_GUI do
-		StarterGui:SetCoreGuiEnabled(kind, false)
+function HudController._showMass(self: any, dt: number)
+	local total = 0
+	for _, cell in WorldController.OwnCells do
+		total += cell.Mass
 	end
-	-- There is no character to reset. The Roblox scripts that provide this option load on
-	-- their own time, hence the retries.
-	for _ = 1, 20 do
-		if pcall(StarterGui.SetCore, StarterGui, "ResetButtonCallback", false) then
-			break
+	local current = math.round(total)
+	if current ~= self._shownMass then
+		self._flash = if current > self._shownMass then 1 else self._flash
+		self._shownMass = current
+		massValue.Text = tostring(current)
+	end
+	if self._flash > 0 then
+		self._flash = math.max(self._flash - dt / FLASH_SECONDS, 0)
+		massValue.TextColor3 = COLORS.Text:Lerp(COLORS.AccentStart, self._flash)
+	end
+end
+
+function HudController._showShield(self: any)
+	local prediction = WorldController.Prediction
+	local seconds = 0
+	if WorldController.Playing then
+		seconds = math.ceil((prediction.ShieldTick - prediction:Tick()) / Config.Net.TickRate)
+	end
+	if seconds ~= self._shownShield then
+		self._shownShield = seconds
+		if seconds > 0 then
+			shieldText.Text = say("Shield", { seconds = seconds })
 		end
-		task.wait(0.5)
+		shield:Set(seconds > 0, FADE_SECONDS)
 	end
 end
 
 function HudController.Update(self: any, dt: number)
-	local camera = Workspace.CurrentCamera
-	if camera and camera.ViewportSize ~= self._screenSize then
-		self._screenSize = camera.ViewportSize
-		view.SetScreenSize(self._screenSize)
-	end
-
-	if WorldController.Own then
-		local current = math.round(WorldController.Prediction.Mass)
-		if current ~= self._shownMass then
-			self._flash = if current > self._shownMass then 1 else self._flash
-			self._shownMass = current
-			view.MassValue.Text = tostring(current)
-		end
-		if self._flash > 0 then
-			self._flash = math.max(self._flash - dt / FLASH_SECONDS, 0)
-			view.MassValue.TextColor3 = UI.Text:Lerp(UI.AccentStart, self._flash)
-		end
+	self:_showShield()
+	if WorldController.Playing then
+		self:_showMass(dt)
 		if self._hintTime > 0 then
 			self._hintTime -= dt
 			if self._hintTime <= 0 then

@@ -9,8 +9,9 @@
 ]]
 
 local Config = require(script.Parent.Parent.Config)
+local Pellets = require(script.Parent.Pellets)
 
-local COUNT = Config.Food.Count
+local COUNT = Pellets.COUNT
 local ARENA_RADIUS = Config.Arena.Radius
 local BUCKET_SIZE = 50 -- studs
 local LINES = math.ceil(2 * ARENA_RADIUS / BUCKET_SIZE) -- rows, and columns, of buckets
@@ -43,7 +44,7 @@ end
 
 -- Row or column of buckets where a coordinate falls, from 0.
 function FoodField.line(coordinate: number): number
-	return math.clamp((coordinate + ARENA_RADIUS) // BUCKET_SIZE, 0, LINES - 1)
+	return math.clamp(math.floor((coordinate + ARENA_RADIUS) / BUCKET_SIZE), 0, LINES - 1)
 end
 
 -- The pellets of one bucket, in no particular order. Do not change the table.

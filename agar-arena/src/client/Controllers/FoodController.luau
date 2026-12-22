@@ -1,111 +1,229 @@
 --!strict
 --[[
 	FoodController
-	The food as this client sees it.
+	The food and the thrown mass as this client sees them.
 
-	Bites wait until the screen reaches the moment in which they happened, because the
-	other cells are drawn slightly in the past. The player's own bites are anticipated: a
-	pellet goes away as soon as the predicted cell is over it, and comes back if the server
-	does not confirm it. This is only about what is seen; the mass comes from the server.
+	What the player does is anticipated: a pellet goes away as soon as a predicted cell is
+	over it, and the mass that they throw flies at once. If the server does not confirm it,
+	it is undone. This is only about what is seen; the mass comes from the server.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
-local FoodCodec = require(Shared.Net.FoodCodec)
-local CellMath = require(Shared.Simulation.CellMath)
-local FoodField = require(Shared.Simulation.FoodField)
+local EventCodec = require(Shared.Net.EventCodec)
+local CellId = require(Shared.Simulation.CellId)
 local Signal = require(Shared.Util.Signal)
 
+local EventController = require(script.Parent.EventController)
 local WorldController = require(script.Parent.WorldController)
 
--- How late a confirmation can be before a pellet comes back, in ticks. It leaves time to
+type Event = EventCodec.Event
+
+-- Thrown mass on its way.
+export type Flight = {
+	Pellet: number?, -- nil until the server says which one it is
+	Tick: number, -- when it was thrown
+	CellId: number, -- 0 when nobody has thrown it
+	Crystal: number, -- where it ends, or 0
+	FromX: number,
+	FromZ: number,
+	X: number, -- destination
+	Z: number,
+	Age: number, -- seconds
+}
+
+local FLIGHT_SECONDS = Config.Cell.Throw.FlightTicks / Config.Net.TickRate
+
+-- How late a confirmation can be before something is undone, in ticks. It leaves time to
 -- send a lost message again.
 local CONFIRMATION_TICKS = 20
 
-local field = FoodField.new()
-local waiting: { { Tick: number, Bites: { FoodCodec.Bite } } } = {} -- oldest first
+local field = EventController.Food
+local flights: { Flight } = {}
+local changedTicks: { [number]: number } = {} -- by pellet: when it was thrown for the last time
 local anticipated: { [number]: number } = {} -- by pellet: tick in which the server should give it
+-- By pellet: it was anticipated and the server did not give it. It is probably at the very
+-- edge of a cell, where it would appear and disappear all the time.
+local doubtful: { [number]: boolean } = {}
 local covered: { number } = {} -- reused in every search
 local checkedTick = 0
 
 local FoodController = {
 	Priority = 25,
+	FLIGHT_SECONDS = FLIGHT_SECONDS,
 	Field = field,
-	Arrived = false, -- the server has sent the food
-	PelletEaten = Signal.new(), -- (pellet, cell?) it leaves its place, still in Field.X and Field.Z
-	PelletPlaced = Signal.new(), -- (pellet) it is in a new place, or back in the old one
+	Flights = flights,
+	PelletEaten = Signal.new(), -- (pellet, x, z, cell?) it leaves its place
+	PelletPlaced = Signal.new(), -- (pellet, landed) it is in a new place, or back in the old one
+	FlightStarted = Signal.new(), -- (flight)
+	FlightEnded = Signal.new(), -- (flight) it has landed, or somebody has eaten it
 }
-
-local function onWorldEvent(kind: string, payload: any)
-	if kind == "Food" then
-		FoodCodec.decodeFood(payload, field)
-		FoodController.Arrived = true
-	elseif kind == "Bites" then
-		local tick, bites = FoodCodec.decodeBites(payload)
-		-- They are from the ticks since the previous snapshot. It is better to show them a
-		-- little early than late, when the pellet would already be hidden under the cell.
-		table.insert(waiting, { Tick = tick - Config.Net.SnapshotInterval, Bites = bites })
-	end
-end
 
 local function eat(pellet: number, cell: WorldController.Cell?)
 	field:Remove(pellet)
-	FoodController.PelletEaten:Fire(pellet, cell)
+	FoodController.PelletEaten:Fire(pellet, field.X[pellet], field.Z[pellet], cell)
 end
 
-local function place(pellet: number, x: number, z: number)
+local function place(pellet: number, x: number, z: number, landed: boolean)
 	anticipated[pellet] = nil
+	doubtful[pellet] = nil
 	field:Place(pellet, x, z)
-	FoodController.PelletPlaced:Fire(pellet)
+	FoodController.PelletPlaced:Fire(pellet, landed)
 end
 
-local function applyBites(now: number)
-	local group = waiting[1]
-	while group and group.Tick <= now do
-		table.remove(waiting, 1)
-		for _, bite in group.Bites do
-			if field:Has(bite.Pellet) then
-				eat(bite.Pellet, WorldController.Cells[bite.CellId])
-			end
-			place(bite.Pellet, bite.X, bite.Z)
+-- Position of a flight, from 0 to 1. It slows down as it arrives.
+function FoodController.Progress(_self: any, flight: Flight): number
+	local rest = 1 - math.min(flight.Age / FLIGHT_SECONDS, 1)
+	return 1 - rest * rest
+end
+
+local function onBite(event: Event)
+	if field:Has(event.Pellet) then
+		eat(event.Pellet, WorldController.Cells[event.CellId])
+	end
+	place(event.Pellet, event.X, event.Z, false)
+end
+
+local function endFlight(index: number)
+	local flight = flights[index]
+	table.remove(flights, index)
+	FoodController.FlightEnded:Fire(flight)
+end
+
+local function onEaten(event: Event)
+	local pellet = event.Pellet
+	if event.Tick < (changedTicks[pellet] or 0) then
+		return -- it was about another one with the same number
+	end
+	anticipated[pellet] = nil
+	if field:Has(pellet) then
+		eat(pellet, WorldController.Cells[event.CellId])
+		return
+	end
+	for index, flight in flights do
+		if flight.Pellet == pellet then
+			local progress = FoodController:Progress(flight)
+			endFlight(index)
+			FoodController.PelletEaten:Fire(
+				pellet,
+				flight.FromX + (flight.X - flight.FromX) * progress,
+				flight.FromZ + (flight.Z - flight.FromZ) * progress,
+				WorldController.Cells[event.CellId]
+			)
+			return
 		end
-		group = waiting[1]
 	end
 end
 
--- On every tick, the same search that the server will do on the next one.
+local function onThrow(event: Event)
+	local pellet = event.Pellet
+	changedTicks[pellet] = event.Tick
+	anticipated[pellet] = nil
+	if field:Has(pellet) then
+		eat(pellet, nil) -- the oldest one gives its place to this one
+	end
+	if WorldController:IsMine(event.CellId) then
+		for _, flight in flights do
+			if flight.Pellet == nil and flight.CellId == event.CellId and flight.Tick == event.Tick then
+				flight.Pellet = pellet
+				flight.Crystal = event.Crystal
+				flight.X, flight.Z = event.X, event.Z
+				return
+			end
+		end
+	end
+	local flight: Flight = {
+		Pellet = pellet,
+		Tick = event.Tick,
+		CellId = event.CellId,
+		Crystal = event.Crystal,
+		FromX = event.FromX,
+		FromZ = event.FromZ,
+		X = event.X,
+		Z = event.Z,
+		Age = math.max(WorldController.DrawTick - event.Tick, 0) / Config.Net.TickRate,
+	}
+	table.insert(flights, flight)
+	FoodController.FlightStarted:Fire(flight)
+end
+
+local function onOwnThrown(slot: number, fromX: number, fromZ: number, x: number, z: number)
+	local me = WorldController.Me
+	if me then
+		local flight: Flight = {
+			Pellet = nil,
+			Tick = WorldController.Prediction:Tick(),
+			CellId = CellId.of(me.Owner, slot),
+			Crystal = 0,
+			FromX = fromX,
+			FromZ = fromZ,
+			X = x,
+			Z = z,
+			Age = 0,
+		}
+		table.insert(flights, flight)
+		FoodController.FlightStarted:Fire(flight)
+	end
+end
+
+local function updateFlights(dt: number)
+	for index = #flights, 1, -1 do
+		local flight = flights[index]
+		flight.Age += dt
+		local pellet = flight.Pellet
+		if flight.Age >= FLIGHT_SECONDS then
+			if pellet then
+				endFlight(index)
+				if flight.Crystal == 0 then
+					place(pellet, flight.X, flight.Z, true)
+				end
+			elseif flight.Age >= FLIGHT_SECONDS + CONFIRMATION_TICKS / Config.Net.TickRate then
+				endFlight(index) -- the server has not thrown it
+			end
+		end
+	end
+end
+
+-- On every tick, the same search that the server will do when it gets there.
 local function anticipateBites()
-	local own, prediction = WorldController.Own, WorldController.Prediction
-	if own == nil or prediction:Tick() == checkedTick then
+	local prediction = WorldController.Prediction
+	if not WorldController.Playing or prediction:Tick() == checkedTick then
 		return
 	end
 	checkedTick = prediction:Tick()
-	local x, z = prediction:Newest()
-	for index = 1, field:Find(x, z, CellMath.radius(prediction.Mass), covered) do
-		anticipated[covered[index]] = checkedTick + 1
-		eat(covered[index], own)
+	for _, piece in prediction:Newest().Pieces do
+		for index = 1, field:Find(piece.X, piece.Z, piece.Radius, covered) do
+			local pellet = covered[index]
+			if not doubtful[pellet] then
+				anticipated[pellet] = checkedTick
+				eat(pellet, WorldController.OwnCells[piece.Slot])
+			end
+		end
 	end
 end
 
 local function restoreUnconfirmed(now: number)
 	for pellet, tick in anticipated do
 		if now > tick + CONFIRMATION_TICKS then
-			place(pellet, field.X[pellet], field.Z[pellet])
+			place(pellet, field.X[pellet], field.Z[pellet], false)
+			doubtful[pellet] = true
 		end
 	end
 end
 
 function FoodController.Init(_self: any)
-	Shared.Remotes.WorldEvent.OnClientEvent:Connect(onWorldEvent)
+	EventController.Bite:Connect(onBite)
+	EventController.Eaten:Connect(onEaten)
+	EventController.Throw:Connect(onThrow)
+	WorldController.OwnThrown:Connect(onOwnThrown)
 end
 
-function FoodController.Update(_self: any, _dt: number)
-	local now = WorldController.DrawTick
-	applyBites(now)
+function FoodController.Update(_self: any, dt: number)
+	updateFlights(dt)
 	anticipateBites()
-	restoreUnconfirmed(now)
+	restoreUnconfirmed(WorldController.DrawTick)
 end
 
 return FoodController

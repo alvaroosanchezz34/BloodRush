@@ -11,13 +11,28 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Position = require(Shared.Net.Position)
-local CellMath = require(Shared.Simulation.CellMath)
-local CellMotion = require(Shared.Simulation.CellMotion)
+local Crystals = require(Shared.Simulation.Crystals)
 local FoodField = require(Shared.Simulation.FoodField)
+local Sight = require(Shared.Simulation.Sight)
+local Whirlpools = require(Shared.Simulation.Whirlpools)
 
 local ARENA_RADIUS = Config.Arena.Radius
 local SPAWN = Config.Cell.Spawn
 local FOOD = Config.Food
+local CRYSTALS = Config.Hazards.Crystals
+local WHIRLPOOL_RADIUS = Config.Hazards.Whirlpools.Radius
+
+-- Crystals are harmless for a new cell, but it should not appear under one.
+local CRYSTAL_DISTANCE = 10
+-- A crystal does not grow on top of anybody.
+local CRYSTAL_CLEAR_DISTANCE = 20
+
+export type Surroundings = {
+	Tick: number,
+	Cells: { Sight.Circle },
+	Crystals: Crystals.Crystals,
+	[any]: any,
+}
 
 local SpawnPlanner = {}
 
@@ -31,31 +46,75 @@ local function randomPoint(maxDistance: number, random: () -> number): (number, 
 	return distance * math.cos(angle), distance * math.sin(angle)
 end
 
--- Gap between a circle at (x, z) and the closest cell. Negative when they overlap.
-function SpawnPlanner.clearance(cells: { CellMotion.Motion }, x: number, z: number, radius: number): number
+local function gap(x: number, z: number, otherX: number, otherZ: number, radii: number): number
+	return math.sqrt((otherX - x) ^ 2 + (otherZ - z) ^ 2) - radii
+end
+
+-- Tries random places and returns the first one with at least `wanted` of clearance. In a
+-- crowded arena, the roomiest of those tried.
+local function choose(
+	maxDistance: number,
+	wanted: number,
+	random: () -> number,
+	clearance: (x: number, z: number) -> number
+): (number, number)
+	local bestX, bestZ, best = 0, 0, -math.huge
+	for _ = 1, SPAWN.Attempts do
+		local x, z = randomPoint(maxDistance, random)
+		local found = clearance(x, z)
+		if found > best then
+			bestX, bestZ, best = x, z, found
+			if best >= wanted then
+				break
+			end
+		end
+	end
+	return bestX, bestZ
+end
+
+-- Gap between a circle at (x, z) and the closest cell or whirlpool. Negative when they
+-- overlap.
+function SpawnPlanner.clearance(around: Surroundings, x: number, z: number, radius: number): number
 	local clearance = math.huge
-	for _, cell in cells do
-		local distance = math.sqrt((cell.X - x) ^ 2 + (cell.Z - z) ^ 2)
-		clearance = math.min(clearance, distance - CellMath.radius(cell.Mass) - radius)
+	for _, cell in around.Cells do
+		clearance = math.min(clearance, gap(x, z, cell.X, cell.Z, cell.Radius + radius))
+	end
+	for index = 1, Whirlpools.COUNT do
+		local whirlpoolX, whirlpoolZ = Whirlpools.place(index, around.Tick)
+		clearance = math.min(clearance, gap(x, z, whirlpoolX, whirlpoolZ, WHIRLPOOL_RADIUS + radius))
 	end
 	return clearance
 end
 
--- Place for a new cell of this radius. In a crowded arena, the roomiest of those tried.
-function SpawnPlanner.forCell(cells: { CellMotion.Motion }, radius: number, random: () -> number): (number, number)
-	local maxDistance = ARENA_RADIUS - SPAWN.BorderMargin - radius
-	local bestX, bestZ, bestClearance = 0, 0, -math.huge
-	for _ = 1, SPAWN.Attempts do
-		local x, z = randomPoint(maxDistance, random)
-		local clearance = SpawnPlanner.clearance(cells, x, z, radius)
-		if clearance >= SPAWN.ClearDistance then
-			return x, z
-		end
-		if clearance > bestClearance then
-			bestX, bestZ, bestClearance = x, z, clearance
+local function crystalGap(crystals: Crystals.Crystals, x: number, z: number, except: number?): number
+	local closest = math.huge
+	for index = 1, Crystals.COUNT do
+		if index ~= except and crystals:IsStanding(index) then
+			local crystalX, crystalZ = crystals:Destination(index)
+			closest = math.min(closest, gap(x, z, crystalX, crystalZ, 0))
 		end
 	end
-	return bestX, bestZ
+	return closest
+end
+
+-- Place for a new cell of this radius.
+function SpawnPlanner.forCell(around: Surroundings, radius: number, random: () -> number): (number, number)
+	local wanted = SPAWN.ClearDistance
+	local function clearance(x: number, z: number): number
+		local toCrystal = crystalGap(around.Crystals, x, z) - CRYSTALS.Radius - radius - CRYSTAL_DISTANCE
+		return math.min(SpawnPlanner.clearance(around, x, z, radius), wanted + toCrystal)
+	end
+	return choose(ARENA_RADIUS - SPAWN.BorderMargin - radius, wanted, random, clearance)
+end
+
+-- Place for a crystal, far from the others.
+function SpawnPlanner.forCrystal(around: Surroundings, index: number, random: () -> number): (number, number)
+	local wanted = CRYSTALS.Gap
+	local function clearance(x: number, z: number): number
+		local toOthers = SpawnPlanner.clearance(around, x, z, CRYSTALS.Radius) - CRYSTAL_CLEAR_DISTANCE
+		return math.min(crystalGap(around.Crystals, x, z, index), wanted + toOthers)
+	end
+	return Position.quantize(choose(ARENA_RADIUS - CRYSTALS.BorderMargin, wanted, random, clearance))
 end
 
 -- Place for a pellet, not too close to the others: they would look like one.

@@ -6,7 +6,7 @@
 
 return {
 	-- Playable radius. Cells always stay completely inside this circle.
-	Radius = 600,
+	Radius = 500,
 
 	-- World height of the playing surface, where the food lies. It sits above Y = 0 so that
 	-- the baseplate of a default Studio template stays hidden under the arena.

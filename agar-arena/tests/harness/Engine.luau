@@ -19,6 +19,8 @@ local roblox = require("@lune/roblox")
 local SERVER_FRAME = 1 / 60
 local UNRELIABLE_LIMIT = 900 -- bytes, as documented for UnreliableRemoteEvent
 local TOP_BAR = 58 -- pixels; interface positions are measured from under it
+local STORE_SECONDS = 0.15 -- that a request to a data store takes
+local CLOSE_SECONDS = 30 -- that a server has to finish when it closes
 
 local Engine = {
 	PlaceFile = "build/test.rbxl", -- built with Rojo by tests/run.luau
@@ -109,15 +111,16 @@ end
 local EVENTS = {
 	RunService = { "Heartbeat" },
 	Players = { "PlayerAdded", "PlayerRemoving" },
-	UserInputService = { "InputBegan", "TouchStarted", "TouchMoved", "TouchEnded" },
-	GuiObject = { "MouseEnter", "MouseLeave" },
+	UserInputService = { "InputBegan", "InputEnded", "TouchStarted", "TouchMoved", "TouchEnded" },
+	GuiObject = { "MouseEnter", "MouseLeave", "InputBegan", "InputEnded" },
 	GuiButton = { "Activated", "MouseButton1Down", "MouseButton1Up" },
 	RemoteEvent = { "OnServerEvent", "OnClientEvent" },
 	UnreliableRemoteEvent = { "OnServerEvent", "OnClientEvent" },
 }
 
 local function machineOf(instance: any): any
-	return current._machines[instance:FindFirstAncestorOfClass("DataModel")]
+	-- The first one is for the DataModel itself.
+	return current._machines[instance] or current._machines[instance:FindFirstAncestorOfClass("DataModel")]
 end
 
 -- Copies a value as a remote would, refusing what a remote cannot carry.
@@ -153,6 +156,102 @@ local function hookRemote(className: string, reliable: boolean)
 	end)
 end
 
+-- Data stores ----------------------------------------------------------------
+
+-- What is saved. It outlives an engine: give it to another one to see what a later visit,
+-- or another server, finds.
+function Engine.newData(): any
+	return {
+		Published = true, -- false: like a place that has never been published
+		Failures = 0, -- how many of the next requests fail
+		Requests = 0,
+		Stores = {},
+	}
+end
+
+-- Copies a value as a data store would, refusing what it cannot keep.
+local function persist(value: any): any
+	local kind = type(value)
+	if kind == "table" then
+		assert(getmetatable(value) == nil, "a table with a metatable cannot be saved")
+		local copy, keyType = {}, nil
+		for key, child in value do
+			keyType = keyType or type(key)
+			assert(type(key) == keyType, "a table with mixed keys cannot be saved")
+			assert(keyType == "string" or keyType == "number", `a table with {keyType} keys cannot be saved`)
+			copy[key] = persist(child)
+		end
+		return copy
+	end
+	assert(kind == "string" or kind == "boolean" or kind == "number", `a {kind} cannot be saved`)
+	assert(value == value and value ~= math.huge and value ~= -math.huge, "this number cannot be saved")
+	return value
+end
+
+local function newStore(data: any, name: string, isOrdered: boolean): any
+	assert(data.Published, "You must publish this place to the web to access DataStore.")
+	assert(#name >= 1 and #name <= 50, "the name of a data store is too long")
+	data.Stores[name] = data.Stores[name] or {}
+	local values = data.Stores[name]
+
+	local function request()
+		data.Requests += 1
+		local engine, thread = current, coroutine.running()
+		engine:Schedule(STORE_SECONDS, function()
+			resume(thread)
+		end)
+		coroutine.yield()
+		if data.Failures > 0 then
+			data.Failures -= 1
+			error("502: API Services rejected request with error. HTTP 500 (Internal Server Error)")
+		end
+	end
+
+	local store = {}
+	function store.GetAsync(_: any, key: string, options: any?): any
+		assert(#key >= 1 and #key <= 50, "the key is too long")
+		assert(options == nil or options.ClassName == "DataStoreGetOptions")
+		request()
+		return if values[key] == nil then nil else persist(values[key])
+	end
+	function store.UpdateAsync(_: any, key: string, transform: (old: any, info: any) -> ...any): any
+		assert(#key >= 1 and #key <= 50, "the key is too long")
+		request()
+		local value, userIds = transform(if values[key] == nil then nil else persist(values[key]), nil)
+		if value == nil then
+			return nil
+		end
+		assert(userIds == nil or type(userIds[1]) == "number", "wrong list of users")
+		if isOrdered then
+			assert(type(value) == "number" and value % 1 == 0, "only whole numbers can be ordered")
+		end
+		values[key] = persist(value)
+		return persist(value)
+	end
+	if isOrdered then
+		function store.GetSortedAsync(_: any, ascending: boolean, pageSize: number): any
+			assert(pageSize >= 1 and pageSize <= 100, "wrong page size")
+			request()
+			local entries = {}
+			for key, value in values do
+				table.insert(entries, { key = key, value = value })
+			end
+			table.sort(entries, function(a: any, b: any)
+				if a.value ~= b.value then
+					return (a.value < b.value) == ascending
+				end
+				return a.key < b.key
+			end)
+			return {
+				GetCurrentPage = function()
+					return table.move(entries, 1, math.min(pageSize, #entries), 1, {})
+				end,
+			}
+		end
+	end
+	return store
+end
+
 local function installHooks()
 	for className, names in EVENTS do
 		for _, name in names do
@@ -166,6 +265,28 @@ local function installHooks()
 
 	roblox.implementMethod("DataModel", "IsLoaded", function()
 		return true
+	end)
+	roblox.implementMethod("DataModel", "BindToClose", function(game: any, callback: () -> ())
+		assert(machineOf(game).Kind == "server", "BindToClose was called on a client")
+		table.insert(machineOf(game)._closing, callback)
+	end)
+	roblox.implementMethod("DataStoreService", "GetDataStore", function(_: any, name: string)
+		return newStore(current.Data, name, false)
+	end)
+	roblox.implementMethod("DataStoreService", "GetOrderedDataStore", function(_: any, name: string)
+		return newStore(current.Data, name, true)
+	end)
+	roblox.implementMethod("UserService", "GetUserInfosByUserIdsAsync", function(_: any, userIds: { number })
+		local infos = {}
+		for _, userId in userIds do
+			table.insert(infos, { Id = userId, Username = `user{userId}`, DisplayName = `Name{userId}` })
+		end
+		return infos
+	end)
+	roblox.implementMethod("Sound", "Play", function(sound: any)
+		assert(sound.SoundId ~= "", `{sound:GetFullName()} has nothing to play`)
+		local played = machineOf(sound).Played
+		played[sound.Name] = (played[sound.Name] or 0) + 1
 	end)
 	roblox.implementMethod("Instance", "GetPropertyChangedSignal", function(instance: any, property: string)
 		return signalOf(instance, `{property} changed`)
@@ -220,9 +341,17 @@ local function installHooks()
 		function(_: any, instance: any, info: any, goals: { [string]: any })
 			return {
 				Play = function()
-					current:Schedule(info.Time, function()
+					local engine = current
+					local tweens = engine._tweens[instance] or {}
+					engine._tweens[instance] = tweens
+					for property in goals do
+						tweens[property] = goals -- any other one that was changing it stops
+					end
+					engine:Schedule(info.Time, function()
 						for property, value in goals do
-							instance[property] = value
+							if tweens[property] == goals then
+								instance[property] = value
+							end
 						end
 					end)
 				end,
@@ -352,11 +481,11 @@ end
 local Machine = {}
 Machine.__index = Machine
 
--- Replaces Config.Food.Count in a copy of the place.
-local function setPellets(place: any, count: number)
-	local module = place:GetService("ReplicatedStorage").Shared.Config.Food
-	local source, changes = string.gsub(module.Source, "Count = %d+", `Count = {count}`)
-	assert(changes == 1, "Config.Food.Count was not found")
+-- Changes the source of a configuration module in a copy of the place.
+local function adjust(place: any, name: string, pattern: string, replacement: string)
+	local module = place:GetService("ReplicatedStorage").Shared.Config[name]
+	local source, changes = string.gsub(module.Source, pattern, replacement)
+	assert(changes == 1, `{pattern} was found {changes} times in Config.{name}`)
 	module.Source = source
 end
 
@@ -367,15 +496,17 @@ local function newMachine(kind: string, place: string)
 		Connected = true,
 		Output = {}, -- { Kind = "print" | "warn", Text = string }
 		Stall = 0, -- seconds that the next frame will be late
+		Played = {}, -- by the name of each sound: how many times
 
 		_modules = {},
+		_closing = {}, -- what the server does when it closes
 		_renderSteps = {},
 		_observers = {},
 		_inbox = {}, -- network events waiting for the next frame
 	}, Machine)
 	current._machines[machine.Game] = machine
-	if current._pellets then
-		setPellets(machine.Game, current._pellets)
+	for _, change in current._changes do
+		adjust(machine.Game, table.unpack(change))
 	end
 	machine._environment = environmentFor(machine)
 	return machine
@@ -450,6 +581,7 @@ function Machine._frame(self: any, dt: number)
 		for _, gui in self.Player.PlayerGui:GetChildren() do
 			local covers = gui.ScreenInsets == roblox.Enum.ScreenInsets.None
 			gui.AbsolutePosition = roblox.Vector2.new(0, if covers then -TOP_BAR else 0)
+			gui.AbsoluteSize = self.Camera.ViewportSize - (if covers then roblox.Vector2.zero else self.Notch)
 		end
 		table.sort(self._renderSteps, function(a: any, b: any)
 			return a.Priority < b.Priority
@@ -484,15 +616,44 @@ end
 
 -- Input (clients only).
 
-function Machine.Press(self: any, key: any)
+-- Presses a key or a mouse button. Returns the function that releases it.
+function Machine.Hold(self: any, key: any, processed: boolean?): () -> ()
+	local service = self.Game:GetService("UserInputService")
 	local input = roblox.Instance.new("InputObject")
-	input.KeyCode = key
-	input.UserInputType = roblox.Enum.UserInputType.Keyboard
-	signalOf(self.Game:GetService("UserInputService"), "InputBegan"):Fire(input, false)
+	if key.EnumType == roblox.Enum.KeyCode then
+		input.KeyCode = key
+		input.UserInputType = roblox.Enum.UserInputType.Keyboard
+	else
+		input.UserInputType = key
+	end
+	signalOf(service, "InputBegan"):Fire(input, processed == true)
+	return function()
+		signalOf(service, "InputEnded"):Fire(input, processed == true)
+	end
+end
+
+function Machine.Press(self: any, key: any)
+	self:Hold(key)()
 end
 
 function Machine.Click(_self: any, button: any)
+	assert(button:IsA("GuiButton"), `{button:GetFullName()} is not a button`)
+	local instance = button
+	while instance:IsA("GuiObject") do
+		assert(instance.Visible, `{instance:GetFullName()} is hidden, so it cannot be pressed`)
+		instance = instance.Parent
+	end
 	signalOf(button, "Activated"):Fire()
+end
+
+-- Puts a finger on a button. Returns the function that lifts it.
+function Machine.HoldButton(self: any, button: any): () -> ()
+	local input = roblox.Instance.new("InputObject")
+	input.UserInputType = roblox.Enum.UserInputType.Touch
+	signalOf(button, "InputBegan"):Fire(input)
+	return function()
+		signalOf(self.Game:GetService("UserInputService"), "InputEnded"):Fire(input, true)
+	end
 end
 
 -- Returns a finger with Move and Lift.
@@ -526,25 +687,42 @@ end
 export type Options = {
 	Seed: number?,
 	Studio: boolean?,
-	Pellets: number?, -- instead of the ones in the configuration; 0 to test only the movement
+	Pellets: number?, -- instead of the ones in the configuration
+	Hazards: boolean?, -- false: without crystals nor whirlpools
+	Wild: boolean?, -- false: without wild cells
+	Data: any?, -- what is saved; see newData
+	Changes: { { string } }?, -- of the configuration: module, pattern and replacement
 }
 
 function Engine.new(options: Options?): any
 	local settings = options or {} :: Options
 	placeContents = placeContents or fs.readFile(Engine.PlaceFile)
+	local changes = table.clone(settings.Changes or {})
+	if settings.Pellets then
+		table.insert(changes, { "Food", "Count = %d+", `Count = {settings.Pellets}` })
+	end
+	if settings.Hazards == false then
+		table.insert(changes, { "Hazards", "Count = %d+", "Count = 0" })
+		table.insert(changes, { "Hazards", "Orbits = %b{}", "Orbits = {}" })
+	end
+	if settings.Wild == false then
+		table.insert(changes, { "Bots", "Enabled = true", "Enabled = false" })
+	end
 	local self = setmetatable({
 		Now = 0,
 		Studio = settings.Studio ~= false,
 		Errors = {}, -- uncaught errors of any script
 		Server = nil :: any,
 		Clients = {},
+		Data = settings.Data or Engine.newData(),
 		_place = placeContents,
-		_pellets = settings.Pellets,
+		_changes = changes,
 		_seed = settings.Seed or 1,
 		_queue = {}, -- pending callbacks, the next one last
 		_signals = {},
 		_machines = {},
 		_clients = {},
+		_tweens = {}, -- by instance and property: the goals of the last one
 	}, Engine)
 	current = self
 	return self
@@ -651,8 +829,11 @@ export type ClientOptions = {
 	Loss: number?, -- fraction of packets lost
 	Fps: number?,
 	Screen: any?, -- Vector2
+	Notch: any?, -- Vector2: pixels of the screen where interface cannot be placed
 	Touch: boolean?,
-	Locale: string?,
+	Locale: string?, -- for the games
+	MenuLocale: string?, -- for the menus of Roblox; the same if nothing is said
+	UserId: number?, -- to come back as somebody who was here before
 }
 
 function Engine._newPlayer(_self: any, machine: any, name: string, userId: number): any
@@ -666,7 +847,7 @@ end
 
 function Engine.Join(self: any, options: ClientOptions?): any
 	local settings = options or {} :: ClientOptions
-	local userId = #self.Clients + 1
+	local userId = settings.UserId or #self.Clients + 1
 	local name = settings.Name or `Player{userId}`
 	local screen = settings.Screen or roblox.Vector2.new(1920, 1080)
 
@@ -675,6 +856,7 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client.Jitter = settings.Jitter or 0
 	client.Loss = settings.Loss or 0
 	client.Mouse = screen / 2
+	client.Notch = settings.Notch or roblox.Vector2.zero
 	client.CoreCalls = 0
 	client.Traffic = {
 		OnServerEvent = { Packets = 0, Bytes = 0, LastArrival = 0 },
@@ -698,7 +880,8 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	camera.Parent = game:GetService("Workspace")
 	game:GetService("Workspace").CurrentCamera = camera
 	client.Camera = camera
-	game:GetService("LocalizationService").RobloxLocaleId = settings.Locale or "en-us"
+	player.LocaleId = settings.Locale or "en-us"
+	game:GetService("LocalizationService").RobloxLocaleId = settings.MenuLocale or player.LocaleId
 	client:SetTouch(settings.Touch == true)
 
 	client.ServerPlayer = self:_newPlayer(self.Server, name, userId)
@@ -708,6 +891,30 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client:_runScripts(scripts, "LocalScript")
 	client:_startFrames(1 / (settings.Fps or 60))
 	return client
+end
+
+-- Closes the server as Roblox does: it can finish what it has to do and then stops, with
+-- everybody out. Returns whether it finished in time.
+function Engine.Close(self: any): boolean
+	local server, pending = self.Server, 0
+	for _, callback in server._closing do
+		pending += 1
+		spawn(function()
+			callback()
+			pending -= 1
+		end)
+	end
+	for _, client in self.Clients do
+		if client.Connected then
+			self:Leave(client)
+		end
+	end
+	local deadline = self.Now + CLOSE_SECONDS
+	while pending > 0 and self.Now < deadline do
+		self:Run(0.1)
+	end
+	server.Connected = false
+	return pending == 0
 end
 
 function Engine.Leave(self: any, client: any)

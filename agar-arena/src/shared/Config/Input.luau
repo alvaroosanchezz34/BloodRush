@@ -1,15 +1,13 @@
 --!strict
 --[[
 	Config.Input
-	How the mouse and the touch joystick become a movement direction.
+	Keys and touch controls.
 ]]
 
 return {
-	-- Mouse: distance from the cell to the cursor, measured in cell radii.
-	Pointer = {
-		Deadzone = 0.2, -- closer than this the cell stops
-		FullSpeed = 1.6, -- farther than this the cell moves at full speed
-	},
+	-- Any of these does the action.
+	Split = { Enum.KeyCode.Space, Enum.UserInputType.MouseButton1 } :: { EnumItem },
+	Throw = { Enum.KeyCode.W, Enum.KeyCode.E, Enum.UserInputType.MouseButton2 } :: { EnumItem },
 
 	-- Touch: a joystick that appears under the finger anywhere on the screen.
 	Joystick = {
@@ -17,7 +15,7 @@ return {
 		MinRadius = 46, -- pixels
 		MaxRadius = 110, -- pixels
 		Deadzone = 0.14, -- fraction of the radius
-		-- false: lifting the finger stops the cell. true: it keeps its last direction.
+		-- false: lifting the finger stops the cells. true: they keep their last direction.
 		KeepDirectionOnRelease = false,
 	},
 }

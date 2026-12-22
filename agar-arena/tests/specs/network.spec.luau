@@ -1,12 +1,14 @@
 --[[
 	How the whole game behaves over good, bad and interrupted connections. The specs that
-	look for exact results run without food, because eating changes the size and the speed.
+	look for exact results run without food, because eating cannot be predicted.
 ]]
 
-local Engine = require("../harness/Engine")
+local roblox = require("@lune/roblox")
+
 local check = require("../harness/check")
 local play = require("../harness/play")
 
+local KeyCode = roblox.Enum.KeyCode
 local checkQuiet, start, world, serverWorld = play.quiet, play.start, play.world, play.serverWorld
 
 return function(test)
@@ -14,7 +16,7 @@ return function(test)
 		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.05, Jitter = 0.01 } })
 		local history = play.recordServer(server)
 		play.join(engine, ana)
-		local result = play.measure(ana, history, 42)
+		local result = play.measure(ana, history)
 		play.steerInCircles(ana, 120)
 		engine:Run(20)
 		local _, worst = result.Error()
@@ -22,6 +24,46 @@ return function(test)
 		check.equal(world(ana).Prediction.Corrections, 0, "corrections")
 		check.equal(world(ana).Prediction.Restarts, 0, "restarts")
 		check.that(result.WorstOwnSpeed < 1.03, `the cell moved at {result.WorstOwnSpeed} times its speed`)
+		checkQuiet(engine)
+	end)
+
+	test("dividing, throwing and joining are predicted exactly too, dangers included", function()
+		local engine, server, ana = start(
+			{ Pellets = 0, Hazards = true, Changes = { { "Hazards", "Count = %d+", "Count = 0" } } },
+			{ { Ping = 0.12, Jitter = 0.01 } }
+		)
+		local history = play.recordServer(server)
+		play.join(engine, ana)
+		-- Eating cannot be predicted, so what is thrown disappears at once.
+		local arena = serverWorld(server)
+		arena._land = function()
+			table.clear(arena._flights)
+			table.clear(arena._flying)
+		end
+		-- Next to a whirlpool, so that the water moves them all the time.
+		local Whirlpools = server:Require("Shared/Simulation/Whirlpools")
+		local x, z = Whirlpools.place(1, serverWorld(server).Tick)
+		play.put(server, ana, { x + 40, z, 900 })
+		engine:Run(1)
+		local prediction = world(ana).Prediction
+		local before = prediction.Corrections
+		local result = play.measure(ana, history)
+		play.steerInCircles(ana, 50)
+		local most = 1
+		for second = 1, 32 do
+			if second == 2 or second == 4 or second == 6 then
+				ana:Press(KeyCode.Space)
+			elseif second % 5 == 0 then
+				ana:Press(KeyCode.W)
+			end
+			engine:Run(1)
+			most = math.max(most, #prediction:Newest().Pieces)
+		end
+		check.equal(most, 8, "cells at once")
+		check.that(#prediction:Newest().Pieces < 8, "they never joined")
+		local _, worst = result.Error()
+		check.that(worst < 0.01, `the prediction was {worst} studs away`)
+		check.equal(prediction.Corrections, before, "corrections")
 		checkQuiet(engine)
 	end)
 
@@ -37,18 +79,18 @@ return function(test)
 			local engine, server, ana, beto = start({ Seed = 9 }, { settings, settings })
 			local history = play.recordServer(server)
 			play.join(engine, ana, beto)
+			-- Close enough to see each other all the time.
+			play.put(server, ana, { -40, 0, 30 })
+			play.put(server, beto, { 40, 0, 30 })
 			play.steerInCircles(ana, 100)
-			play.steerInCircles(beto, -70)
+			play.steerInCircles(beto, -100)
 			engine:Run(3) -- the first guess of the delay can need one correction
-			local result = play.measure(ana, history, 42)
+			local result = play.measure(ana, history)
 			engine:Run(30)
 			local average = result.Error()
 			check.that(average < network.Average, `the prediction is {average} studs away on average`)
 			check.that(result.WorstOwnSpeed < 1.05, `the own cell moved at {result.WorstOwnSpeed} times its speed`)
-			check.that(
-				result.WorstOtherSpeed < network.Other,
-				`the other cell moved at {result.WorstOtherSpeed} times its speed`
-			)
+			check.between(result.WorstOtherSpeed, 0.5, network.Other, "speed of the other cell, in times its own")
 			check.that(world(ana).Prediction.Restarts <= 1, `{world(ana).Prediction.Restarts} restarts`)
 			checkQuiet(engine)
 		end)
@@ -58,6 +100,8 @@ return function(test)
 		local engine, server, ana, beto = start({}, { { Ping = 0.08, Jitter = 0.02 }, { Ping = 0.08 } })
 		local history = play.recordServer(server)
 		play.join(engine, ana, beto)
+		play.put(server, ana, { -30, 0, 30 })
+		play.put(server, beto, { 30, 0, 30 })
 		play.steerInCircles(beto, 90)
 		engine:Run(2)
 		local seen
@@ -90,7 +134,7 @@ return function(test)
 		engine:Run(3)
 		ana.Stall = 1.2
 		engine:Run(3)
-		local result = play.measure(ana, history, 42)
+		local result = play.measure(ana, history)
 		engine:Run(5)
 		local _, worst = result.Error()
 		check.that(worst < 0.01, `still {worst} studs away`)
@@ -102,6 +146,8 @@ return function(test)
 		local engine, server, ana, beto = start({ Pellets = 0 }, { { Ping = 0.1, Jitter = 0.02 }, {} })
 		local history = play.recordServer(server)
 		play.join(engine, ana, beto)
+		play.put(server, ana, { -40, 0, 20 })
+		play.put(server, beto, { 40, 0, 20 })
 		play.steerInCircles(ana, 60)
 		play.steerInCircles(beto, 60)
 		engine:Run(3)
@@ -112,11 +158,11 @@ return function(test)
 		end)
 		server.Stall = 1.2
 		engine:Run(5)
-		local result = play.measure(ana, history, 42)
+		local result = play.measure(ana, history)
 		engine:Run(5)
 		local _, worst = result.Error()
 		check.that(worst < 0.01, `still {worst} studs away`)
-		check.that(result.WorstOtherSpeed < 1.1, "other cells still jump")
+		check.between(result.WorstOtherSpeed, 0.5, 1.1, "speed of the other cell, in times its own")
 		check.that(longest <= 8, `{longest} ticks were simulated in one frame`)
 		checkQuiet(engine)
 	end)
@@ -124,67 +170,167 @@ return function(test)
 	test("a snapshot that arrives after a newer one is ignored", function()
 		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
 		play.join(engine, ana, beto)
+		play.put(server, ana, { -40, 0, 20 })
+		play.put(server, beto, { 40, 0, 20 })
 		play.steerInCircles(ana, 60)
 		play.steerInCircles(beto, 60)
+		engine:Run(1)
 		local SnapshotCodec = server:Require("Shared/Net/SnapshotCodec")
-		local state = serverWorld(server)
-		local old = SnapshotCodec.encode(state.Tick, 2, state.Cells[1], state.Cells)
+		local Body = server:Require("Shared/Simulation/Body")
+		local state, old = serverWorld(server), Body.new()
+		Body.copy(play.colony(server, ana), old)
+		local others = table.clone(play.colony(server, beto).Pieces)
+		for index, cell in others do
+			others[index] = table.clone(cell)
+		end
+		local packets = SnapshotCodec.encode(state.Tick, 2, 0, { Body = old, ShieldTicks = 0 }, others)
 		engine:Run(2)
-		local result = play.measure(ana, {}, 42)
+		local result = play.measure(ana, {})
 		for _ = 1, 10 do
-			server:Find("Shared/Remotes/Snapshot"):FireClient(ana.ServerPlayer, old)
+			server:Find("Shared/Remotes/Snapshot"):FireClient(ana.ServerPlayer, packets[1])
 			engine:Run(0.1)
 		end
 		check.equal(world(ana).Prediction.Restarts, 0, "restarts")
 		check.equal(world(ana).Prediction.Corrections, 0, "corrections")
-		check.that(result.WorstOtherSpeed < 1.05, "the other cell jumped back")
+		check.between(result.WorstOtherSpeed, 0.5, 1.05, "speed of the other cell, in times its own")
 		checkQuiet(engine)
+	end)
+
+	test("a cell that has been absorbed does not come back with a snapshot of the past", function()
+		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
+		play.join(engine, ana, beto)
+		play.put(server, ana, { -40, 0, 400 })
+		play.put(server, beto, { 20, 0, 50 })
+		play.stop(ana)
+		play.stop(beto)
+		engine:Run(1)
+		local SnapshotCodec = server:Require("Shared/Net/SnapshotCodec")
+		local Body = server:Require("Shared/Simulation/Body")
+		local EventCodec = server:Require("Shared/Net/EventCodec")
+		local state = serverWorld(server)
+		local own, prey = Body.new(), table.clone(play.colony(server, beto).Pieces[1])
+		Body.copy(play.colony(server, ana), own)
+		-- The event arrives before the last snapshot in which the prey was still there.
+		local late = SnapshotCodec.encode(state.Tick + 60, 2, 0, { Body = own, ShieldTicks = 0 }, { prey })
+		local absorb = { Kind = "Absorb", Tick = state.Tick + 61, CellId = prey.Id, By = play.own(ana).Id }
+		local news = EventCodec.encode(state.Tick + 61, { absorb })
+		check.that(world(ana).Cells[prey.Id], "the prey cannot be seen")
+		server:Find("Shared/Remotes/WorldEvent"):FireClient(ana.ServerPlayer, "Events", news)
+		engine:Run(0.05)
+		check.equal(world(ana).Cells[prey.Id], nil, "it has not been absorbed")
+		server:Find("Shared/Remotes/Snapshot"):FireClient(ana.ServerPlayer, late[1])
+		engine:Run(0.4)
+		check.equal(world(ana).Cells[prey.Id], nil, "it has come back")
+	end)
+
+	test("an own cell that has been absorbed goes away before any snapshot says so", function()
+		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
+		play.join(engine, ana, beto)
+		play.put(server, ana, { -40, 0, 60 }, { 0, 0, 60 })
+		play.stop(ana)
+		engine:Run(1)
+		local EventCodec = server:Require("Shared/Net/EventCodec")
+		local lost, tick = play.colony(server, ana).Pieces[2].Id, serverWorld(server).Tick + 61
+		local by = play.colony(server, beto).Pieces[1].Id
+		check.equal(play.count(world(ana).OwnCells), 2)
+		local news = EventCodec.encode(tick, { { Kind = "Absorb", Tick = tick, CellId = lost, By = by } })
+		server:Find("Shared/Remotes/WorldEvent"):FireClient(ana.ServerPlayer, "Events", news)
+		local added = 0
+		world(ana).CellAdded:Connect(function()
+			added += 1
+		end)
+		engine:Run(0.5)
+		check.equal(play.count(world(ana).OwnCells), 1)
+		check.equal(added, 0, "times that it has come back")
+	end)
+
+	test("when a part of a snapshot is lost, its cells stay on the screen", function()
+		local engine, server, ana, beto, carla = start({
+			Pellets = 0,
+			Seed = 3,
+			Changes = { { "Net", "MaxPacketBytes = %d+", "MaxPacketBytes = 210" } },
+		}, { { Loss = 0.3 }, {}, {} })
+		play.join(engine, ana, beto, carla)
+		-- With so little room, only one of the others goes with the cells of Ana.
+		for index, client in { ana, beto, carla } do
+			local places = {}
+			for piece = 1, 8 do
+				places[piece] = { piece * 20 - 90, index * 40 - 80, 30 }
+			end
+			play.put(server, client, table.unpack(places))
+		end
+		for _, client in { ana, beto, carla } do
+			play.stop(client)
+		end
+		engine:Run(2)
+		local fewest = math.huge
+		ana:OnFrame(function()
+			fewest = math.min(fewest, play.count(world(ana).Cells))
+		end)
+		engine:Run(6)
+		check.equal(fewest, 24, "cells on the screen in the worst moment")
 	end)
 
 	test("the frame rate changes nothing for the simulation", function()
 		local engine, server, slow, fast = start({ Pellets = 0 }, { { Fps = 25 }, { Fps = 144 } })
 		play.join(engine, slow, fast)
 		for _, client in { slow, fast } do
-			local own = world(client).Own
+			local _, own = next(world(client).OwnCells)
 			play.point(client, math.deg(math.atan2(-own.Z, -own.X)))
 		end
 		engine:Run(4)
 		for _, cell in serverWorld(server).Cells do
-			check.near(math.sqrt(cell.VX ^ 2 + cell.VZ ^ 2), 42, 0.1, "speed")
+			check.near(math.sqrt(cell.VX ^ 2 + cell.VZ ^ 2), play.TOP_SPEED, 0.1, "speed")
 		end
 		for _, client in { slow, fast } do
 			check.equal(world(client).Prediction.Corrections, 0, "corrections")
 		end
 	end)
 
-	test("a full server works and stays within the packet limit", function()
+	test("one press divides once, also when packets are lost or arrive late", function()
+		for _, network in { { Ping = 0.05 }, { Ping = 0.3, Jitter = 0.1, Loss = 0.2 } } do
+			local engine, server, ana = start({ Pellets = 0, Seed = 4 }, { network })
+			play.join(engine, ana)
+			play.put(server, ana, { 0, 0, 3000 })
+			engine:Run(1)
+			for wanted = 1, 3 do
+				ana:Press(KeyCode.Space)
+				engine:Run(1.2)
+				check.equal(#play.colony(server, ana).Pieces, 2 ^ wanted, `cells after {wanted} presses`)
+			end
+			checkQuiet(engine)
+		end
+	end)
+
+	test("a full server works and each player only receives what is around them", function()
 		local clients = {}
 		for index = 1, 30 do
 			clients[index] = { Ping = 0.03 + index * 0.005, Jitter = 0.02, Loss = 0.01, Fps = 30 }
 		end
-		local engine = Engine.new({ Seed = 21 })
-		local server = engine:StartServer()
-		for _, settings in clients do
-			engine:Join(settings)
-		end
-		engine:Run(1)
+		local engine, server = start({ Seed = 21, Hazards = true }, clients)
 		play.join(engine, table.unpack(engine.Clients))
 		for _, client in engine.Clients do
 			play.hunt(client)
 		end
 		engine:Run(1)
-		local ana = engine.Clients[1]
-		local down = ana.Traffic.OnClientEvent
-		local before = down.Bytes
-		engine:Run(4)
-		check.equal(#serverWorld(server).Cells, 30)
-		local rate = (down.Bytes - before) / 4 / 1024
-		check.between(rate, 3, 5.5, "KB per second for one player")
-		local parts = 0
-		for _, instance in ana.Game:GetService("Workspace").Cells:GetDescendants() do
-			parts += if instance:IsA("BasePart") then 1 else 0
+		local function traffic(direction: string): number
+			local bytes = 0
+			for _, client in engine.Clients do
+				bytes += client.Traffic[direction].Bytes
+			end
+			return bytes
 		end
-		check.equal(parts, 30 * 11, "parts used by 30 cells")
+		local down, up = traffic("OnClientEvent"), traffic("OnServerEvent")
+		engine:Run(4)
+		check.that(#serverWorld(server).Cells >= 20, `{#serverWorld(server).Cells} cells`)
+		local perSecond = 1 / 30 / 4 / 1024
+		check.between((traffic("OnClientEvent") - down) * perSecond, 0.5, 6, "KB per second to each player")
+		check.between((traffic("OnServerEvent") - up) * perSecond, 0.3, 1.2, "KB per second from each player")
+		local seen = 0
+		for _, client in engine.Clients do
+			seen += play.count(world(client).Cells)
+		end
+		check.that(seen / 30 < 8, `each player knows about {seen / 30} cells`)
 		checkQuiet(engine)
 	end)
 end

@@ -5,57 +5,59 @@
 
 	  u32 tick of the newest input
 	  u8  number of inputs (newest first, one per tick)
-	  per input: i16 x, i16 z  (direction * 32767)
+	  per input: i16 x, i16 z  (the place where the player points)
+	             u8 actions    (see Intent)
 
-	The client can only express a direction. The decoder accepts nothing else: a packet
-	of the wrong type or size is rejected and any direction longer than 1 is shortened.
+	The client can only express an intent. The decoder accepts nothing else: a packet of
+	the wrong type or size is rejected and unknown actions are ignored.
 ]]
 
+local Config = require(script.Parent.Parent.Config)
+local Intent = require(script.Parent.Parent.Simulation.Intent)
+
 local HEADER_BYTES = 5
-local INPUT_BYTES = 4
-local SCALE = 32767
+local INPUT_BYTES = 5
+-- Players can point outside the arena, up to a whole radius away from the border.
+local LIMIT = 2 * Config.Arena.Radius
+local SCALE = 32767 / LIMIT
 
 export type InputPacket = {
 	Tick: number,
-	Count: number,
-	X: { number }, -- X[1] belongs to Tick, X[2] to Tick - 1, ...
-	Z: { number },
+	Intents: { Intent.Intent }, -- the first one belongs to Tick, the second to Tick - 1, ...
 }
 
 local InputCodec = {
 	MAX_INPUTS = 8,
 }
 
-local function toInteger(value: number): number
-	return math.round(math.clamp(value, -1, 1) * SCALE)
+local function toInteger(coordinate: number): number
+	return math.round(math.clamp(coordinate, -LIMIT, LIMIT) * SCALE)
 end
 
-local function fromIntegers(x: number, z: number): (number, number)
-	local directionX, directionZ = x / SCALE, z / SCALE
-	local length = math.sqrt(directionX * directionX + directionZ * directionZ)
-	if length > 1 then
-		return directionX / length, directionZ / length
-	end
-	return directionX, directionZ
-end
-
--- Rounds a direction exactly as the network will, so that the client predicts with the
--- same numbers the server is going to read.
+-- Rounds a place exactly as the network will, so that the client predicts with the same
+-- numbers the server is going to read.
 function InputCodec.quantize(x: number, z: number): (number, number)
-	return fromIntegers(toInteger(x), toInteger(z))
+	return toInteger(x) / SCALE, toInteger(z) / SCALE
 end
 
--- `inputAt(tick)` returns the direction used on that tick.
-function InputCodec.encode(newestTick: number, count: number, inputAt: (tick: number) -> (number, number)): buffer
-	count = math.clamp(count, 1, InputCodec.MAX_INPUTS)
-	local packet = buffer.create(HEADER_BYTES + count * INPUT_BYTES)
+-- `intentAt(tick)` returns the intent of that tick, or nil when it is not known.
+function InputCodec.encode(newestTick: number, count: number, intentAt: (tick: number) -> Intent.Intent?): buffer
+	local intents: { Intent.Intent } = {}
+	for index = 1, math.clamp(count, 1, InputCodec.MAX_INPUTS) do
+		local intent = intentAt(newestTick - index + 1)
+		if intent == nil then
+			break
+		end
+		table.insert(intents, intent)
+	end
+	local packet = buffer.create(HEADER_BYTES + #intents * INPUT_BYTES)
 	buffer.writeu32(packet, 0, newestTick)
-	buffer.writeu8(packet, 4, count)
-	for index = 1, count do
-		local x, z = inputAt(newestTick - index + 1)
+	buffer.writeu8(packet, 4, #intents)
+	for index, intent in intents do
 		local offset = HEADER_BYTES + (index - 1) * INPUT_BYTES
-		buffer.writei16(packet, offset, toInteger(x))
-		buffer.writei16(packet, offset + 2, toInteger(z))
+		buffer.writei16(packet, offset, toInteger(intent.X))
+		buffer.writei16(packet, offset + 2, toInteger(intent.Z))
+		buffer.writeu8(packet, offset + 4, intent.Actions)
 	end
 	return packet
 end
@@ -73,12 +75,16 @@ function InputCodec.decode(packet: unknown): InputPacket?
 	if count < 1 or count > InputCodec.MAX_INPUTS or size ~= HEADER_BYTES + count * INPUT_BYTES then
 		return nil
 	end
-	local xs, zs = table.create(count, 0), table.create(count, 0)
+	local intents = table.create(count) :: { Intent.Intent }
 	for index = 1, count do
 		local offset = HEADER_BYTES + (index - 1) * INPUT_BYTES
-		xs[index], zs[index] = fromIntegers(buffer.readi16(packet, offset), buffer.readi16(packet, offset + 2))
+		intents[index] = {
+			X = buffer.readi16(packet, offset) / SCALE,
+			Z = buffer.readi16(packet, offset + 2) / SCALE,
+			Actions = bit32.band(buffer.readu8(packet, offset + 4), Intent.ALL),
+		}
 	end
-	return { Tick = buffer.readu32(packet, 0), Count = count, X = xs, Z = zs }
+	return { Tick = buffer.readu32(packet, 0), Intents = intents }
 end
 
 return InputCodec

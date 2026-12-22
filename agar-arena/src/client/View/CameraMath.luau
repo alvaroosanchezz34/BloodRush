@@ -7,22 +7,14 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Shared = ReplicatedStorage.Shared
-local Config = require(Shared.Config)
-local CellMath = require(Shared.Simulation.CellMath)
+local Config = require(ReplicatedStorage.Shared.Config)
 
 local CAMERA = Config.Camera
 local FLOOR_Y = Config.Arena.FloorY
-local START_RADIUS = CellMath.radius(Config.Cell.StartMass)
 local HALF_FOV_TANGENT = math.tan(math.rad(CAMERA.FieldOfView) / 2)
 local LOOK_DOWN = CFrame.Angles(-math.pi / 2, 0, 0)
 
 local CameraMath = {}
-
--- Studs visible from top to bottom of the screen for a cell of this radius.
-function CameraMath.viewHeight(radius: number): number
-	return math.min(CAMERA.BaseViewHeight * (radius / START_RADIUS) ^ CAMERA.ZoomExponent, CAMERA.MaxViewHeight)
-end
 
 -- Height above the floor needed to see `viewHeight` studs. On screens wider than the
 -- reference the height is reduced, so nobody sees farther to the sides than others.

@@ -11,30 +11,28 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local CellId = require(Shared.Simulation.CellId)
 local FoodField = require(Shared.Simulation.FoodField)
 local Pellets = require(Shared.Simulation.Pellets)
 
-local CameraMath = require(script.Parent.Parent.View.CameraMath)
+local Canvas = require(script.Parent.Parent.View.Canvas)
 local Parts = require(script.Parent.Parent.View.Parts)
 local popIn = require(script.Parent.Parent.View.popIn)
 local CameraController = require(script.Parent.CameraController)
 local CellViewController = require(script.Parent.CellViewController)
+local EventController = require(script.Parent.EventController)
 local FoodController = require(script.Parent.FoodController)
 local WorldController = require(script.Parent.WorldController)
 
-local KINDS = Config.Food.Kinds
-local COLORS = Config.Theme.Food
+local THEME = Config.Theme
 local FLOOR_Y = Config.Arena.FloorY
-local THICKNESS = 0.05
 local FACE_UP = Parts.DISC_TURNS[1]
-
--- Where the parts of the pool wait: outside every view, which is cheaper than taking them
--- out of the Workspace.
-local PARKED = CFrame.new(5000, FLOOR_Y, 0)
 
 local APPEAR_SECONDS = 0.35
 local BITE_SECONDS = 0.22
 local BITE_TRAVEL = 7 -- studs that a pellet goes into the cell while it dissolves
+local FLIGHT_GROWTH = 0.7 -- how much bigger thrown mass looks at the top of its flight
+local OWN_TINT = 0.5 -- how much of the colour of the thrower thrown mass has
 
 -- A pellet on its way into a cell.
 type Bite = {
@@ -49,10 +47,13 @@ type Bite = {
 local folder = Instance.new("Folder")
 folder.Name = "Food"
 
+local canvas = Canvas.new()
 local field = FoodController.Field
 local shown: { [number]: Part } = {} -- by pellet
 local appearing: { [number]: number } = {} -- by pellet: seconds since it appeared
+local tints: { [number]: Color3 } = {} -- by pellet, only for thrown mass
 local bites: { Bite } = {}
+local flying: { [FoodController.Flight]: Part } = {}
 local pool: { Part } = {}
 
 -- Columns and rows of buckets on screen, both ends included. Empty at the start.
@@ -61,8 +62,6 @@ local left, right, top, bottom = 0, -1, 0, -1
 -- Parts to move in this frame. One that is given back and taken again keeps only its last
 -- destination.
 local destinations: { [BasePart]: CFrame } = {}
-local movedParts: { BasePart } = {} -- the same, as BulkMoveTo needs it
-local movedPlaces: { CFrame } = {}
 
 local FoodViewController = {
 	Priority = 45,
@@ -70,34 +69,42 @@ local FoodViewController = {
 	Shown = 0, -- pellets being drawn
 }
 
-local function takePart(): Part
-	local pooled = table.remove(pool)
-	if pooled then
-		return pooled
+local function takePart(color: Color3, radius: number): Part
+	local part = table.remove(pool)
+	if part == nil then
+		part = Parts.disc("Pellet", color, true);
+		(part :: Part).Parent = folder
 	end
-	local part = Parts.disc("Pellet", Color3.new(1, 1, 1), true)
-	part.Parent = folder
-	return part
+	local taken = part :: Part
+	taken.Color = color
+	taken.Size = Parts.discSize(radius)
+	return taken
 end
 
 local function release(part: Part)
-	destinations[part] = PARKED
+	destinations[part] = Parts.PARKED
 	table.insert(pool, part)
+end
+
+local function colorOf(pellet: number): Color3
+	if Pellets.isThrown(pellet) then
+		return tints[pellet] or THEME.Thrown
+	end
+	local colors = THEME.Food[Pellets.kind(pellet)]
+	return colors[pellet % #colors + 1]
 end
 
 -- Radius with which a pellet has to be drawn now.
 local function radiusOf(pellet: number): number
-	local radius = KINDS[Pellets.kind(pellet)].Radius
+	local radius = Pellets.radius(pellet)
 	local age = appearing[pellet]
 	return if age then radius * math.max(popIn(age / APPEAR_SECONDS), 0.05) else radius
 end
 
 local function show(pellet: number)
-	local colors = COLORS[Pellets.kind(pellet)]
-	local part = takePart()
-	part.Color = colors[pellet % #colors + 1]
-	part.Size = Parts.discSize(radiusOf(pellet), THICKNESS)
-	destinations[part] = CFrame.new(field.X[pellet], FLOOR_Y - THICKNESS / 2, field.Z[pellet]) * FACE_UP
+	local part = takePart(colorOf(pellet), radiusOf(pellet))
+	local place = CFrame.new(field.X[pellet], FLOOR_Y - Parts.THICKNESS / 2, field.Z[pellet])
+	destinations[part] = place * FACE_UP
 	shown[pellet] = part
 	FoodViewController.Shown += 1
 end
@@ -113,35 +120,55 @@ local function forget(pellet: number): Part?
 	return part
 end
 
-local function onPelletPlaced(pellet: number)
+local function onPelletPlaced(pellet: number, landed: boolean)
 	local column, row = FoodField.line(field.X[pellet]), FoodField.line(field.Z[pellet])
 	if column >= left and column <= right and row >= top and row <= bottom then
-		appearing[pellet] = 0
+		if not landed then
+			appearing[pellet] = 0
+		end
 		show(pellet)
 	end
 end
 
-local function onPelletEaten(pellet: number, cell: WorldController.Cell?)
+local function onPelletEaten(pellet: number, x: number, z: number, cell: WorldController.Cell?)
 	local radius = radiusOf(pellet)
 	local part = forget(pellet)
+	if part == nil then
+		if not canvas:Shows(x, z, radius) then
+			return
+		end
+		part = takePart(colorOf(pellet), radius) -- it was still flying
+	end
+	table.insert(bites, {
+		Part = part :: Part,
+		Radius = radius,
+		Cell = cell,
+		X = x - (if cell then cell.X else 0),
+		Z = z - (if cell then cell.Z else 0),
+		Age = 0,
+	})
+end
+
+local function onFlightStarted(flight: FoodController.Flight)
+	local thrower = WorldController.Contenders[CellId.owner(flight.CellId)]
+	local color = if thrower then THEME.Thrown:Lerp(THEME.Cells[thrower.ColorIndex], OWN_TINT) else THEME.Thrown
+	flying[flight] = takePart(color, Config.Food.Thrown.Radius)
+end
+
+local function onFlightEnded(flight: FoodController.Flight)
+	local part = flying[flight]
 	if part then
-		table.insert(bites, {
-			Part = part,
-			Radius = radius,
-			Cell = cell,
-			X = field.X[pellet] - (if cell then cell.X else 0),
-			Z = field.Z[pellet] - (if cell then cell.Z else 0),
-			Age = 0,
-		})
+		flying[flight] = nil
+		if flight.Pellet then
+			tints[flight.Pellet] = part.Color
+		end
+		release(part)
 	end
 end
 
 local function updateRange()
-	local camera = Workspace.CurrentCamera :: Camera
-	local screen = camera.ViewportSize
-	local halfHeight = CameraMath.visibleHeight(CameraController.Altitude) / 2
-	local halfWidth = halfHeight * screen.X / screen.Y
 	local x, z = CameraController.X, CameraController.Z
+	local halfWidth, halfHeight = CameraController.HalfWidth, CameraController.HalfHeight
 	local newLeft, newRight = FoodField.line(x - halfWidth), FoodField.line(x + halfWidth)
 	local newTop, newBottom = FoodField.line(z - halfHeight), FoodField.line(z + halfHeight)
 	if newLeft == left and newRight == right and newTop == top and newBottom == bottom then
@@ -179,15 +206,18 @@ local function animateAppearing(dt: number)
 		else
 			appearing[pellet] = nil
 		end
-		shown[pellet].Size = Parts.discSize(radiusOf(pellet), THICKNESS)
+		shown[pellet].Size = Parts.discSize(radiusOf(pellet))
 	end
 end
 
--- Eaten pellets are drawn over every cell, so that they are seen going into it.
+-- Draws a part over every cell, so that it is seen going into them or over them.
+local function drawAbove(part: Part, x: number, z: number, radius: number)
+	local place, scale = canvas:Locate(x, z, CellViewController.Top)
+	part.Size = Parts.discSize(math.max(radius * scale, 0.05))
+	destinations[part] = place * FACE_UP
+end
+
 local function animateBites(dt: number)
-	local height = CellViewController.Top
-	local perspective = 1 - height / CameraController.Altitude
-	local cameraX, cameraZ = CameraController.X, CameraController.Z
 	for index = #bites, 1, -1 do
 		local bite = bites[index]
 		bite.Age += dt
@@ -203,43 +233,41 @@ local function animateBites(dt: number)
 				local rest = 1 - math.min(BITE_TRAVEL / distance, 1) * progress
 				x, z = bite.Cell.X + x * rest, bite.Cell.Z + z * rest
 			end
-			local radius = bite.Radius * (1 - progress * progress) * perspective
-			bite.Part.Size = Parts.discSize(math.max(radius, 0.05), THICKNESS)
-			destinations[bite.Part] = CFrame.new(
-				cameraX + (x - cameraX) * perspective,
-				FLOOR_Y + height - THICKNESS / 2,
-				cameraZ + (z - cameraZ) * perspective
-			) * FACE_UP
+			drawAbove(bite.Part, x, z, bite.Radius * (1 - progress * progress))
 		end
 	end
 end
 
-local function moveParts()
-	if next(destinations) == nil then
-		return
+local function animateFlights()
+	for flight, part in flying do
+		local progress = FoodController:Progress(flight)
+		local x = flight.FromX + (flight.X - flight.FromX) * progress
+		local z = flight.FromZ + (flight.Z - flight.FromZ) * progress
+		local rise = math.sin(math.pi * math.min(flight.Age / FoodController.FLIGHT_SECONDS, 1))
+		drawAbove(part, x, z, Config.Food.Thrown.Radius * (1 + FLIGHT_GROWTH * rise))
 	end
-	for part, place in destinations do
-		table.insert(movedParts, part)
-		table.insert(movedPlaces, place)
-	end
-	Workspace:BulkMoveTo(movedParts, movedPlaces, Enum.BulkMoveMode.FireCFrameChanged)
-	table.clear(destinations)
-	table.clear(movedParts)
-	table.clear(movedPlaces)
 end
 
 function FoodViewController.Init(_self: any)
 	folder.Parent = Workspace
 	FoodController.PelletPlaced:Connect(onPelletPlaced)
 	FoodController.PelletEaten:Connect(onPelletEaten)
+	FoodController.FlightStarted:Connect(onFlightStarted)
+	FoodController.FlightEnded:Connect(onFlightEnded)
 end
 
 function FoodViewController.Update(_self: any, dt: number)
-	if FoodController.Arrived then
+	if EventController.Ready then
+		canvas:Begin(CameraController)
 		updateRange()
 		animateAppearing(dt)
 		animateBites(dt)
-		moveParts()
+		animateFlights()
+		for part, place in destinations do
+			canvas:Move(part, place)
+		end
+		table.clear(destinations)
+		canvas:Flush()
 	end
 end
 

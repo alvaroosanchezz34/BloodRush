@@ -1,7 +1,9 @@
 --[[
 	play
-	Helpers for the specs that run the whole game: start it, control players and measure
-	what happens.
+	Helpers for the specs that run the whole game: start it, control players, put cells
+	where a spec needs them and measure what happens.
+
+	Unless a spec asks for them, there are no wild cells and no dangers.
 ]]
 
 local roblox = require("@lune/roblox")
@@ -9,10 +11,13 @@ local roblox = require("@lune/roblox")
 local Engine = require("./Engine")
 local check = require("./check")
 
-local KeyCode = roblox.Enum.KeyCode
 local Vector2 = roblox.Vector2
+local PARKED = 2000 -- beyond this x there is nothing to see
+local THICKNESS = 0.05 -- of every part of the game
 
-local play = {}
+local play = {
+	TOP_SPEED = 42, -- of a new cell, in studs per second
+}
 
 -- Fails if any script raised an error or wrote a warning.
 function play.quiet(engine: any)
@@ -26,24 +31,165 @@ function play.quiet(engine: any)
 	end
 end
 
+-- Fails unless a warning with these words was written, and forgets every warning.
+function play.warned(machine: any, words: string)
+	local found = false
+	for index = #machine.Output, 1, -1 do
+		local line = machine.Output[index]
+		if line.Kind == "warn" then
+			found = found or string.find(line.Text, words, 1, true) ~= nil
+			table.remove(machine.Output, index)
+		end
+	end
+	check.that(found, `no warning about "{words}"`)
+end
+
 function play.start(options: any, clients: { any }): (any, any, ...any)
-	local engine = Engine.new(options)
+	local settings = table.clone(options)
+	settings.Wild = settings.Wild or false
+	settings.Hazards = settings.Hazards or false
+	local engine = Engine.new(settings)
 	local server = engine:StartServer()
 	local joined = {}
-	for index, settings in clients do
-		joined[index] = engine:Join(settings)
+	for index, client in clients do
+		joined[index] = engine:Join(client)
 	end
 	engine:Run(1)
 	return engine, server, table.unpack(joined)
 end
 
+-- Where things are --------------------------------------------------------------
+
 function play.world(client: any): any
 	return client:Require("Client/Controllers/WorldController")
+end
+
+-- One of the cells of the player of a client, as they see it.
+function play.own(client: any): any
+	local _, cell = next(play.world(client).OwnCells)
+	return cell
 end
 
 function play.serverWorld(server: any): any
 	return server:Require("Server/Services/SimulationService").World
 end
+
+-- The canvas with the whole interface of a client.
+function play.canvas(client: any): any
+	return client.Player.PlayerGui.Hud.Canvas
+end
+
+-- The folder with the parts of the biggest cell of a player, as a client draws it.
+function play.view(client: any, name: string): any
+	local biggest, best = nil, 0
+	for _, container in client.Game:GetService("Workspace").Cells:GetChildren() do
+		local membrane = container:FindFirstChild("Membrane")
+		if container.Name == `Cell {name}` and membrane and membrane.CFrame.Position.X < PARKED then
+			if membrane.Size.Y > best then
+				biggest, best = container, membrane.Size.Y
+			end
+		end
+	end
+	return biggest
+end
+
+-- The parts inside `container` with this name, or all of them, that are on screen now.
+-- The ones that are not being used wait far away from the arena.
+function play.drawn(container: any, name: string?): { any }
+	local parts = {}
+	for _, part in container:GetDescendants() do
+		if part:IsA("BasePart") and part.CFrame.Position.X < PARKED and (name == nil or part.Name == name) then
+			table.insert(parts, part)
+		end
+	end
+	return parts
+end
+
+-- The place of the playing surface where the camera shows a flat part, and how much bigger
+-- it looks because of its height.
+function play.seen(client: any, part: any): (number, number, number)
+	local eye, place = client.Camera.CFrame.Position, part.CFrame.Position
+	local floor = client:Require("Shared/Config").Arena.FloorY
+	local scale = (eye.Y - floor) / (eye.Y - place.Y - THICKNESS / 2)
+	return eye.X + (place.X - eye.X) * scale, eye.Z + (place.Z - eye.Z) * scale, scale
+end
+
+-- What the server knows about the player of a client: who they are and their cells.
+function play.contender(server: any, client: any): any
+	for _, contender in server:Require("Server/Services/RosterService").Contenders do
+		if contender.UserId == client.Player.UserId then
+			return contender
+		end
+	end
+	return nil
+end
+
+function play.colony(server: any, client: any): any
+	local contender = play.contender(server, client)
+	return if contender then play.serverWorld(server).Colonies[contender.Owner] else nil
+end
+
+-- Mass of a player for the server, or 0 when they have no cells.
+function play.mass(server: any, client: any): number
+	local colony = play.colony(server, client)
+	return if colony then colony.Mass else 0
+end
+
+function play.count(list: { [any]: any }): number
+	local count = 0
+	for _ in list do
+		count += 1
+	end
+	return count
+end
+
+-- Replaces the cells of a colony of `world` with others, without protection. Each one is
+-- { x, z, mass, tick from which it can join the others }.
+function play.arrange(machine: any, world: any, colony: any, ...: { number })
+	local Body = machine:Require("Shared/Simulation/Body")
+	table.clear(colony.Pieces)
+	for index, place in { ... } do
+		Body.add(colony, place[1], place[2], place[3], place[4] or world.Tick + 1e6)
+		if index == 1 then
+			colony.Intent = { X = place[1], Z = place[2], Actions = 0 }
+		end
+	end
+	colony.ShieldTick = 0
+	world:_gather()
+end
+
+-- A new colony of `world` with these cells; see arrange.
+function play.add(machine: any, world: any, owner: number, ...: { number }): any
+	local colony = world:AddColony(owner, machine:Require("Shared/Config").Cell.StartMass)
+	play.arrange(machine, world, colony, ...)
+	return colony
+end
+
+-- The events of one kind since the last call; the others are forgotten.
+function play.take(world: any, kind: string): { any }
+	local events = {}
+	for _, event in world:TakeEvents() do
+		if event.Kind == kind then
+			table.insert(events, event)
+		end
+	end
+	return events
+end
+
+-- The same for the player of a client, in the middle of a game.
+function play.put(server: any, client: any, ...: { number })
+	local colony = play.colony(server, client)
+	check.that(colony, `{client.Player.Name} is not playing`)
+	play.arrange(server, play.serverWorld(server), colony, ...)
+end
+
+-- Moves the first cell of a player, without giving it a new id.
+function play.move(server: any, client: any, x: number, z: number)
+	local piece = play.colony(server, client).Pieces[1]
+	piece.X, piece.Z = x, z
+end
+
+-- Playing -----------------------------------------------------------------------
 
 -- Waits until `ready` is true for all the clients; on a bad connection it takes a while.
 local function waitFor(engine: any, clients: { any }, ready: (client: any) -> boolean)
@@ -56,25 +202,65 @@ local function waitFor(engine: any, clients: { any }, ready: (client: any) -> bo
 	end
 end
 
--- Presses play and leaves a second for the cells to appear.
+-- Presses the button to play, in the menu or in the summary of the last life, and waits
+-- for the cells to appear. They stay still until a spec moves the cursor.
 function play.join(engine: any, ...: any)
 	local clients = { ... }
 	waitFor(engine, clients, function(client: any): boolean
-		return play.world(client).Joined
+		return play.canvas(client).Menu.Visible or play.canvas(client).Summary.Visible
 	end)
 	for _, client in clients do
-		client:Press(KeyCode.Space)
+		local canvas = play.canvas(client)
+		client:Click(if canvas.Menu.Visible then canvas.Menu.Play else canvas.Summary.PlayAgain)
 	end
 	engine:Run(1)
 	waitFor(engine, clients, function(client: any): boolean
-		return play.world(client).Own ~= nil
+		return play.world(client).Playing
 	end)
+	for _, client in clients do
+		if client.Resting == nil then
+			play.stop(client)
+		end
+	end
 end
 
 -- Puts the cursor `distance` pixels away from the centre of the screen.
 function play.point(client: any, degrees: number, distance: number?)
+	client.Resting = false
 	local angle, far = math.rad(degrees), distance or 400
 	client.Mouse = client.Camera.ViewportSize / 2 + Vector2.new(math.cos(angle) * far, math.sin(angle) * far)
+end
+
+local function lookAt(client: any, x: number, z: number)
+	local camera = client.Camera
+	local eye, screen = camera.CFrame.Position, camera.ViewportSize
+	local FLOOR = client:Require("Shared/Config").Arena.FloorY
+	local pixels = screen.Y / (2 * (eye.Y - FLOOR) * math.tan(math.rad(camera.FieldOfView) / 2))
+	client.Mouse = screen / 2 + Vector2.new((x - eye.X) * pixels, (z - eye.Z) * pixels)
+end
+
+-- Points at a place of the arena.
+function play.aim(client: any, x: number, z: number)
+	client.Resting = false
+	lookAt(client, x, z)
+end
+
+-- Keeps the cursor on the cells, so that they stay where they are even while the camera is
+-- still coming to them.
+function play.stop(client: any)
+	if not client.CanRest then
+		client.CanRest = true
+		client:OnFrame(function()
+			local x, z, count = 0, 0, 0
+			for _, cell in play.world(client).OwnCells do
+				x, z, count = x + cell.X, z + cell.Z, count + 1
+			end
+			if client.Resting and count > 0 then
+				lookAt(client, x / count, z / count)
+			end
+		end)
+	end
+	client.Resting = true
 end
 
 -- Turns the cursor around the cell, `speed` degrees per second. Returns a function that
@@ -89,7 +275,7 @@ function play.steerInCircles(client: any, speed: number): () -> ()
 	end)
 	return function()
 		active = false
-		client.Mouse = client.Camera.ViewportSize / 2
+		play.stop(client)
 	end
 end
 
@@ -100,7 +286,7 @@ function play.hunt(client: any): () -> ()
 	local field = client:Require("Client/Controllers/FoodController").Field
 	local found, active = {}, true
 	client:OnFrame(function()
-		local own = controller.Own
+		local _, own = next(controller.OwnCells)
 		if not active or own == nil then
 			return
 		end
@@ -116,9 +302,11 @@ function play.hunt(client: any): () -> ()
 	end)
 	return function()
 		active = false
-		client.Mouse = client.Camera.ViewportSize / 2
+		play.stop(client)
 	end
 end
+
+-- Measuring --------------------------------------------------------------------
 
 -- Remembers where the server had each cell on every tick.
 function play.recordServer(server: any): { [number]: { [number]: any } }
@@ -134,9 +322,9 @@ function play.recordServer(server: any): { [number]: { [number]: any } }
 	return history
 end
 
--- Measures, for one client, how far its own cell is from the server's version of the same
--- tick, and how evenly every cell moves on screen.
-function play.measure(client: any, history: any, topSpeed: number): any
+-- Measures, for one client, how far its own cells are from the server's version of the
+-- same tick, and how evenly every cell moves on screen.
+function play.measure(client: any, history: any): any
 	local controller = play.world(client)
 	local result = { Predicted = {}, WorstOwnSpeed = 0, WorstOtherSpeed = 0, Frames = 0 }
 	local last: { [any]: any } = {}
@@ -145,16 +333,22 @@ function play.measure(client: any, history: any, topSpeed: number): any
 		for _, cell in controller.Cells do
 			local before = last[cell]
 			if before then
-				local speed = math.sqrt((cell.X - before.X) ^ 2 + (cell.Z - before.Z) ^ 2) / dt / topSpeed
+				local moved = math.sqrt((cell.X - before.X) ^ 2 + (cell.Z - before.Z) ^ 2)
 				local key = if cell.IsOwn then "WorstOwnSpeed" else "WorstOtherSpeed"
-				result[key] = math.max(result[key], speed)
+				result[key] = math.max(result[key], moved / dt / play.TOP_SPEED)
 			end
 			last[cell] = { X = cell.X, Z = cell.Z }
 		end
-		local own, prediction = controller.Own, controller.Prediction
-		if own then
-			local x, z = prediction:Newest()
-			table.insert(result.Predicted, { Tick = prediction:Tick(), Id = own.Id, X = x, Z = z })
+		if controller.Playing then
+			local prediction = controller.Prediction
+			for _, piece in prediction:Newest().Pieces do
+				table.insert(result.Predicted, {
+					Tick = prediction:Tick(),
+					Id = controller.Me.Owner * 16 + piece.Slot,
+					X = piece.X,
+					Z = piece.Z,
+				})
+			end
 		end
 	end)
 	-- Average and worst distance to the server, once it has simulated the same ticks.
@@ -169,6 +363,7 @@ function play.measure(client: any, history: any, topSpeed: number): any
 				count += 1
 			end
 		end
+		check.that(count > 0, "nothing was measured")
 		return total / count, worst
 	end
 	return result

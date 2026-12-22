@@ -3,6 +3,7 @@
 	"Children": [
 		{ "Name": "ClientReady", "ClassName": "RemoteEvent" },
 		{ "Name": "RequestSpawn", "ClassName": "RemoteEvent" },
+		{ "Name": "SaveChoice", "ClassName": "RemoteEvent" },
 		{ "Name": "WorldEvent", "ClassName": "RemoteEvent" },
 		{ "Name": "DevCommand", "ClassName": "RemoteEvent" },
 		{ "Name": "PlayerInput", "ClassName": "UnreliableRemoteEvent" },

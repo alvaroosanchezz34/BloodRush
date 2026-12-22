@@ -4,18 +4,14 @@
 
 local Engine = require("../harness/Engine")
 local check = require("../harness/check")
-
-local DT = 1 / 30
+local play = require("../harness/play")
 
 return function(test)
 	local engine = Engine.new({ Seed = 5 })
 	local sandbox = engine:Sandbox()
 	local Config = sandbox:Require("Shared/Config")
-	local CellMath = sandbox:Require("Shared/Simulation/CellMath")
-	local FoodCodec = sandbox:Require("Shared/Net/FoodCodec")
 	local FoodField = sandbox:Require("Shared/Simulation/FoodField")
 	local Pellets = sandbox:Require("Shared/Simulation/Pellets")
-	local ArenaWorld = sandbox:Require("Server/World/ArenaWorld")
 
 	local COUNT = Config.Food.Count
 	local RADIUS = Config.Arena.Radius
@@ -25,14 +21,33 @@ return function(test)
 		return engine:Random()
 	end
 
-	-- A world with three pellets, all of them out of the way until a spec places them.
-	local Small = Engine.new({ Pellets = 3 }):Sandbox():Require("Server/World/ArenaWorld")
+	-- Worlds without dangers. In the small one there are only three pellets, all of them out
+	-- of the way until a spec places them.
+	local calm = Engine.new({ Hazards = false }):Sandbox()
+	local ArenaWorld = calm:Require("Server/World/ArenaWorld")
+	local tiny = Engine.new({ Pellets = 3, Hazards = false }):Sandbox()
+	local CellMath = tiny:Require("Shared/Simulation/CellMath")
 	local function smallWorld(): any
-		local world = Small.new(random)
+		local world = tiny:Require("Server/World/ArenaWorld").new(random)
 		for pellet = 1, 3 do
 			world.Food:Place(pellet, -500, pellet * 10)
 		end
 		return world
+	end
+	local function addCell(machine: any, world: any, owner: number, x: number, z: number, mass: number): any
+		local colony = world:AddColony(owner, mass)
+		play.arrange(machine, world, colony, { x, z, mass })
+		return colony.Pieces[1]
+	end
+	-- The events of one kind since the last call.
+	local function take(world: any, kind: string): { any }
+		local events = {}
+		for _, event in world:TakeEvents() do
+			if event.Kind == kind then
+				table.insert(events, event)
+			end
+		end
+		return events
 	end
 
 	test("every kind of food keeps its share", function()
@@ -41,9 +56,16 @@ return function(test)
 			local kind = Pellets.kind(pellet)
 			counts[kind] = (counts[kind] or 0) + 1
 			check.equal(Pellets.mass(pellet), Config.Food.Kinds[kind].Mass)
+			check.equal(Pellets.radius(pellet), Config.Food.Kinds[kind].Radius)
+			check.equal(Pellets.isThrown(pellet), false)
 		end
 		for kind, data in Config.Food.Kinds do
 			check.near(counts[kind] / COUNT, data.Share, 0.001, `share of kind {kind}`)
+		end
+		for pellet = COUNT + 1, Pellets.COUNT do
+			check.equal(Pellets.isThrown(pellet), true)
+			check.equal(Pellets.kind(pellet), Pellets.THROWN_KIND)
+			check.equal(Pellets.mass(pellet), Config.Food.Thrown.Mass)
 		end
 	end)
 
@@ -55,16 +77,16 @@ return function(test)
 			field:Place(pellet, x, z)
 			places[pellet] = { X = x, Z = z }
 		end
-		for pellet = 1, COUNT do
+		for pellet = 1, Pellets.COUNT do
 			place(pellet)
 		end
-		for pellet = 1, COUNT, 3 do
+		for pellet = 1, Pellets.COUNT - 1, 3 do
 			place(pellet) -- moved
 			field:Remove(pellet + 1)
 			field:Remove(pellet + 1) -- twice is harmless
 			places[pellet + 1] = nil
 		end
-		for pellet = 1, COUNT do
+		for pellet = 1, Pellets.COUNT do
 			check.equal(field:Has(pellet), places[pellet] ~= nil)
 		end
 
@@ -84,36 +106,6 @@ return function(test)
 				expected[found[index]] = nil
 			end
 		end
-	end)
-
-	test("every client receives exactly the food of the server", function()
-		local world, copy = ArenaWorld.new(random), FoodField.new()
-		local packet = FoodCodec.encodeFood(world.Food)
-		check.equal(buffer.len(packet), COUNT * 4)
-		FoodCodec.decodeFood(packet, copy)
-		for pellet = 1, COUNT do
-			check.equal(copy:Has(pellet), true)
-			check.equal(copy.X[pellet], world.Food.X[pellet])
-			check.equal(copy.Z[pellet], world.Food.Z[pellet])
-		end
-	end)
-
-	test("bites arrive complete, whatever their numbers", function()
-		local sent = {
-			{ Pellet = 1, CellId = 65535, X = 0, Z = 0 },
-			{ Pellet = 5000, CellId = 1, X = -RADIUS, Z = RADIUS },
-		}
-		local tick, bites = FoodCodec.decodeBites(FoodCodec.encodeBites(4000000000, sent))
-		check.equal(tick, 4000000000)
-		check.equal(#bites, 2)
-		for index, bite in sent do
-			for key, value in bite do
-				check.equal(bites[index][key], value, key)
-			end
-		end
-		tick, bites = FoodCodec.decodeBites(FoodCodec.encodeBites(7, {}))
-		check.equal(tick, 7)
-		check.equal(#bites, 0)
 	end)
 
 	test("the food is spread evenly, away from the border and from other food", function()
@@ -136,16 +128,18 @@ return function(test)
 
 	test("a cell eats what it covers, grows by its worth and the food appears elsewhere", function()
 		local world = smallWorld()
-		local cell = world:AddCell(1, 0, 0, START_MASS)
+		local cell = addCell(tiny, world, 1, 0, 0, START_MASS)
 		local radius = CellMath.radius(START_MASS)
 		world.Food:Place(1, radius - 0.01, 0) -- its centre is barely covered
 		world.Food:Place(2, 0, -radius - 0.01) -- and here it is not, for now
 		world.Food:Place(3, 1, 1)
-		world:Step(DT)
+		world:Step()
 		local worth = Config.Food.Kinds[1].Mass + Config.Food.Kinds[2].Mass
 		check.near(cell.Mass, START_MASS + worth, 0.01, "mass after the first bites")
+		check.near(cell.Radius, CellMath.radius(cell.Mass), 1e-9, "radius")
+		check.equal(world.Colonies[1].Pellets, 2, "pellets counted")
 
-		local bites = world:TakeBites()
+		local bites = take(world, "Bite")
 		table.sort(bites, function(a: any, b: any)
 			return a.Pellet < b.Pellet
 		end)
@@ -159,27 +153,27 @@ return function(test)
 			check.equal(world.Food.Z[bite.Pellet], bite.Z)
 			check.that(math.sqrt(bite.X ^ 2 + bite.Z ^ 2) > 10, "the food appeared in the same place")
 		end
-		check.equal(#world:TakeBites(), 0, "bites announced twice")
+		check.equal(#world:TakeEvents(), 0, "bites announced twice")
 
-		world:Step(DT)
-		check.equal(world:TakeBites()[1].Pellet, 2, "the cell is bigger now and reaches the other one")
+		world:Step()
+		check.equal(take(world, "Bite")[1].Pellet, 2, "the cell is bigger now and reaches the other one")
 	end)
 
 	test("the arena always has the same amount of food", function()
 		local world = ArenaWorld.new(random)
 		for index = 1, 12 do
-			world:AddCell(index, 0, 0, START_MASS * index ^ 2)
+			addCell(calm, world, index, 0, 0, START_MASS)
 		end
 		local eaten, near = 0, {}
-		for tick = 1, 60 / DT do
+		for tick = 1, 60 * 30 do
 			if tick % 90 == 1 then
-				for _, cell in world.Cells do
+				for _, colony in world.Colonies do
 					local angle = random() * 2 * math.pi
-					cell.InputX, cell.InputZ = math.cos(angle), math.sin(angle)
+					colony.Intent.X, colony.Intent.Z = 600 * math.cos(angle), 600 * math.sin(angle)
 				end
 			end
-			world:Step(DT)
-			for _, bite in world:TakeBites() do
+			world:Step()
+			for _, bite in take(world, "Bite") do
 				eaten += 1
 				local x, z = world.Food.X[bite.Pellet], world.Food.Z[bite.Pellet]
 				check.equal(world.Food:Find(x, z, Config.Food.MinGap - 0.02, near), 1, "overlapping food")
@@ -193,33 +187,21 @@ return function(test)
 
 	test("no cell grows beyond the maximum mass", function()
 		local world = smallWorld()
-		local cell = world:AddCell(1, 0, 0, Config.Cell.MaxMass)
+		local cell = addCell(tiny, world, 1, 0, 0, Config.Cell.MaxMass)
 		world.Food:Place(1, 0, 0)
-		world:Step(DT)
-		check.equal(#world:TakeBites(), 1)
+		world:Step()
+		check.equal(#take(world, "Bite"), 1)
 		check.between(cell.Mass, Config.Cell.MaxMass - 2, Config.Cell.MaxMass)
 	end)
 
-	test("cells that reach food at the same time have the same chances", function()
+	test("the food under two cells is for the smallest one", function()
 		local world = smallWorld()
-		local wins = {}
-		for owner = 1, 3 do
-			wins[world:AddCell(owner, 0, 0, START_MASS).Id] = 0
-		end
-		for _ = 1, 300 do
-			for pellet = 1, 3 do
-				world.Food:Place(pellet, if pellet == 1 then 0 else -500, pellet * 10 - 10)
-			end
-			for _, cell in world.Cells do
-				cell.Mass = START_MASS
-			end
-			world:Step(DT)
-			for _, bite in world:TakeBites() do
-				wins[bite.CellId] += 1
-			end
-		end
-		for _, count in wins do
-			check.equal(count, 100)
-		end
+		-- Too similar for one to absorb the other.
+		local big = addCell(tiny, world, 1, 0, 0, 24)
+		local small = addCell(tiny, world, 2, 1, 0, 20)
+		world.Food:Place(1, 0.5, 0)
+		world:Step()
+		check.near(small.Mass, 21, 0.01)
+		check.near(big.Mass, 24, 0.01)
 	end)
 end

@@ -1,12 +1,12 @@
 --!strict
 --[[
 	CellView
-	The body of one cell: a faint halo, a dark membrane, the body, a nucleus that leans
-	where the cell is heading and a small highlight, plus the owner's name.
+	One cell on screen: a faint halo, a dark membrane, the body with the pattern of its
+	skin, a nucleus that leans where the cell is heading and a small shine; plus its name
+	and, when it applies, the ring that protects it and the crown.
 
-	Every layer is a flat disc at its own height. The camera has perspective, so something
-	higher would look bigger and farther from the centre; Draw compensates for it and each
-	disc appears exactly where the simulation says, whatever its height.
+	Every layer is a flat shape at its own height (see Canvas). Small cells are drawn with
+	fewer layers: nobody can tell the difference and most cells on screen are small.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,134 +15,152 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local CellMath = require(Shared.Simulation.CellMath)
 
-local Parts = require(script.Parent.Parts)
+local Canvas = require(script.Parent.Canvas)
+local CrownBlueprint = require(script.Parent.CrownBlueprint)
+local Shape = require(script.Parent.Shape)
 local create = require(script.Parent.create)
 local popIn = require(script.Parent.popIn)
+local tone = require(script.Parent.tone)
 
 local THEME = Config.Theme
 local STYLE = THEME.CellStyle
-local FLOOR_Y = Config.Arena.FloorY
 local MAX_SPEED = CellMath.maxSpeed(Config.Cell.StartMass)
-
 local WHITE = Color3.new(1, 1, 1)
-local THICKNESS = 0.05
-local SIZE_TOLERANCE = 0.002 -- relative change of size too small to be worth applying
 
 local APPEAR_SECONDS = 0.4
 local VANISH_SECONDS = 0.2
 local GROWTH_RATE = 10 -- how quickly the drawn radius follows the real one (1 / seconds)
 local LEAN_RATE = 7
 local DRIFT = 0.035 -- idle movement of the nucleus, as a fraction of the radius
+local MASS_SECONDS = 0.2 -- between two changes of the number of a cell
 
-type LayerStyle = { Name: string, Radius: number, Transparency: number, Discs: number }
-type Layer = { Style: LayerStyle, Parts: { Part }, Diameter: number }
+-- Relative change of size that moves a cell to another place of the stack. Without it, two
+-- cells of almost the same size would swap places again and again.
+local ORDER_TOLERANCE = 0.01
 
--- From bottom to top. The big layers use several discs to look rounder (see Parts).
-local LAYERS: { LayerStyle } = {
-	{ Name = "Halo", Radius = STYLE.Halo, Transparency = STYLE.HaloTransparency, Discs = 3 },
-	{ Name = "Membrane", Radius = 1, Transparency = 0, Discs = 3 },
-	{ Name = "Body", Radius = STYLE.Body, Transparency = 0, Discs = 3 },
-	{ Name = "Core", Radius = STYLE.Core, Transparency = 0, Discs = 1 },
-	{ Name = "Gloss", Radius = STYLE.Gloss, Transparency = STYLE.GlossTransparency, Discs = 1 },
-}
+local CROWN_WIDTH = 0.7 -- as a fraction of the diameter
+local MIN_CROWN_PIXELS = 26
 
 -- What is common to all the cells drawn in one frame.
 export type Frame = {
-	-- Filled by Draw: every part with its new position, for BulkMoveTo.
-	Parts: { BasePart },
-	Places: { CFrame },
-	-- The camera is over (CameraX, CameraZ), `Altitude` studs above the floor.
-	CameraX: number,
-	CameraZ: number,
-	Altitude: number,
-	HaloHeight: number, -- over the floor
-	Step: number, -- distance between layers
+	Canvas: Canvas.Canvas,
+	Quality: typeof(Config.Quality.Levels[1]),
+	HaloHeight: number, -- over the playing surface
 	TextSize: number, -- of the names, in pixels
+	Names: boolean,
+	Masses: boolean,
+	Time: number,
 }
 
 export type Subject = {
 	Id: number,
-	Name: string,
-	Color: Color3,
+	Contender: { Name: string, UserId: number, ColorIndex: number, Skin: number, [any]: any },
 	IsOwn: boolean,
+	Shielded: boolean,
 	X: number,
 	Z: number,
 	VX: number,
 	VZ: number,
+	Mass: number,
 	Radius: number,
+	[any]: any,
 }
 
-local CellView = {
-	-- Heights needed by one cell, in steps. The halo stays on the floor, under all cells.
-	STEPS = #LAYERS,
-}
+local CellView = {}
 CellView.__index = CellView
 
 export type CellView = typeof(setmetatable(
 	{} :: {
 		Id: number, -- of the cell being drawn
 		Radius: number, -- radius being drawn
+		Order: number, -- the views with a higher one are drawn over this one
+		Crowned: boolean,
 		_container: Folder,
-		_layers: { Layer },
+		_halo: Shape.Shape,
+		_shield: Shape.Shape,
+		_membrane: Shape.Shape,
+		_body: Shape.Shape,
+		_core: Shape.Shape,
+		_gloss: Shape.Shape,
+		_pattern: { Shape.Shape }, -- one for each shape of the skin
+		_patternSkin: number, -- the skin and the colour that they have
+		_patternColor: number,
+		_crown: { Shape.Shape }, -- empty until it is needed
 		_billboard: BillboardGui,
-		_label: TextLabel,
+		_name: TextLabel,
+		_mass: TextLabel,
 		_textSize: number,
+		_massShown: number,
+		_massTime: number, -- seconds until the number can change again
 		_subject: Subject,
 		_age: number,
 		_vanishing: number?, -- seconds since the cell disappeared
+		_target: Subject?, -- the cell into which it is disappearing
+		_x: number,
+		_z: number,
 		_bodyRadius: number,
 		_leanX: number,
 		_leanZ: number,
 		_phase: number,
+		_visible: boolean,
 	},
 	CellView
 ))
 
-function CellView.new(subject: Subject): CellView
-	local container = Instance.new("Folder")
-	local layers: { Layer } = {}
-	for index, style in LAYERS do
-		local parts = table.create(style.Discs) :: { Part }
-		for disc = 1, style.Discs do
-			local part = Parts.disc(style.Name, WHITE)
-			part.Transparency = style.Transparency
-			part.Parent = container
-			parts[disc] = part
-		end
-		layers[index] = { Style = style, Parts = parts, Diameter = 0 }
-	end
-
-	local label: TextLabel = create("TextLabel", {
-		Size = UDim2.fromScale(1, 1),
+local function label(font: Enum.Font): TextLabel
+	return create("TextLabel", {
 		BackgroundTransparency = 1,
-		Font = THEME.Fonts.Strong,
+		Font = font,
 		TextColor3 = THEME.Ui.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, {
 		create("UIStroke", { Color = THEME.Arena.Void, Thickness = 1.5, Transparency = 0.35 }),
 	})
+end
+
+function CellView.new(subject: Subject): CellView
+	local container = Instance.new("Folder")
+	local name, mass = label(THEME.Fonts.Strong), label(THEME.Fonts.Body)
 	local billboard: BillboardGui = create("BillboardGui", {
 		Name = "NameTag",
 		SizeOffset = Vector2.new(0, -0.5), -- hangs from its upper edge
 		LightInfluence = 0,
-	}, { label })
-	billboard.Parent = layers[2].Parts[1]
+		Enabled = false,
+	}, { name, mass })
 
 	local self = setmetatable({
 		Id = subject.Id,
 		Radius = 0,
+		Order = 0,
+		Crowned = false,
 		_container = container,
-		_layers = layers,
+		_halo = Shape.new(container, "Halo", true),
+		_shield = Shape.new(container, "Shield", true),
+		_membrane = Shape.new(container, "Membrane", true),
+		_body = Shape.new(container, "Body", true),
+		_core = Shape.new(container, "Core", true),
+		_gloss = Shape.new(container, "Gloss", true),
+		_pattern = {} :: { Shape.Shape },
+		_patternSkin = 0,
+		_patternColor = 0,
+		_crown = {} :: { Shape.Shape },
 		_billboard = billboard,
-		_label = label,
+		_name = name,
+		_mass = mass,
 		_textSize = 0,
+		_massShown = -1,
+		_massTime = 0,
 		_subject = subject,
 		_age = 0,
 		_vanishing = nil :: number?,
+		_target = nil :: Subject?,
+		_x = 0,
+		_z = 0,
 		_bodyRadius = 0,
 		_leanX = 0,
 		_leanZ = 0,
 		_phase = 0,
+		_visible = false,
 	}, CellView)
 	self:Show(subject)
 	return self
@@ -151,35 +169,65 @@ end
 -- Starts drawing `subject`. Views are reused, so everything is set again here.
 function CellView.Show(self: CellView, subject: Subject)
 	self.Id = subject.Id
+	self.Crowned = false
 	self._subject = subject
-	self._age = 0
+	-- Only a new life grows from nothing: the other cells come out of one that was there,
+	-- or were outside the screen.
+	self._age = if subject.Shielded then 0 else APPEAR_SECONDS
 	self._vanishing = nil
+	self._target = nil
+	self._x, self._z = subject.X, subject.Z
 	self._bodyRadius = subject.Radius
 	self._leanX, self._leanZ = 0, 0
 	self._phase = math.random() * 2 * math.pi
-
-	local color = subject.Color
-	local colors = {
-		Halo = color,
-		Membrane = color:Lerp(THEME.Arena.Void, STYLE.MembraneShade),
-		Body = color,
-		Core = color:Lerp(WHITE, STYLE.CoreTint),
-		Gloss = WHITE,
-	}
-	for _, layer in self._layers do
-		for _, part in layer.Parts do
-			part.Color = colors[layer.Style.Name]
-		end
-	end
-	for _, part in self._layers[1].Parts do
-		part.Transparency = if subject.IsOwn then STYLE.OwnHaloTransparency else STYLE.HaloTransparency
-	end
-	self._label.Text = subject.Name
-	self._container.Name = `Cell {subject.Name}`
+	self._massShown = -1
+	self._massTime = 0
+	self:Dress()
 end
 
+-- Applies the name, the colour and the skin of its owner.
+function CellView.Dress(self: CellView)
+	local contender = self._subject.Contender
+	local color = THEME.Cells[contender.ColorIndex]
+	self._halo:Paint(color, if self._subject.IsOwn then STYLE.OwnHaloTransparency else STYLE.HaloTransparency)
+	self._shield:Paint(THEME.Ui.Text, STYLE.ShieldTransparency)
+	self._membrane:Paint(tone(color, -STYLE.MembraneShade))
+	self._body:Paint(color)
+	self._core:Paint(tone(color, STYLE.CoreTint))
+	self._gloss:Paint(WHITE, STYLE.GlossTransparency)
+	self._name.Text = contender.Name
+	self._name.TextColor3 = if contender.UserId == 0 then THEME.Ui.MutedText else THEME.Ui.Text
+	self._container.Name = `Cell {contender.Name}`
+end
+
+-- Prepares the shapes of the skin, only when they are going to be drawn.
+function CellView._weave(self: CellView, skin: number, color: number)
+	local pieces = Config.Skins[skin].Shapes
+	if skin ~= self._patternSkin then
+		for _, shape in self._pattern do
+			shape:Destroy()
+		end
+		table.clear(self._pattern)
+		for index, piece in pieces do
+			self._pattern[index] = Shape.new(self._container, "Pattern", piece.Round)
+		end
+		self._patternSkin, self._patternColor = skin, 0
+	end
+	if color ~= self._patternColor then
+		self._patternColor = color
+		for index, piece in pieces do
+			self._pattern[index]:Paint(tone(THEME.Cells[color], piece.Tone))
+		end
+	end
+end
+
+-- The cell is gone. If it has been absorbed, call SinkInto too.
 function CellView.Vanish(self: CellView)
-	self._vanishing = 0
+	self._vanishing = self._vanishing or 0
+end
+
+function CellView.SinkInto(self: CellView, target: Subject)
+	self._target = target
 end
 
 function CellView.SetParent(self: CellView, parent: Instance?)
@@ -190,67 +238,190 @@ end
 function CellView.Animate(self: CellView, dt: number): boolean
 	local subject = self._subject
 	self._age += dt
+	self._massTime -= dt
 	self._bodyRadius += (subject.Radius - self._bodyRadius) * (1 - math.exp(-GROWTH_RATE * dt))
 
 	local scale = popIn(self._age / APPEAR_SECONDS)
 	if self._vanishing then
 		self._vanishing += dt
-		scale *= math.max(1 - self._vanishing / VANISH_SECONDS, 0)
+		local progress = math.min(self._vanishing / VANISH_SECONDS, 1)
+		scale *= 1 - progress
+		local target = self._target
+		if target then
+			-- It gets there at the end, wherever the other one has moved.
+			local step = math.min(dt / math.max(VANISH_SECONDS - self._vanishing + dt, dt), 1)
+			self._x += (target.X - self._x) * step
+			self._z += (target.Z - self._z) * step
+		end
+	else
+		self._x, self._z = subject.X, subject.Z
 	end
 	self.Radius = self._bodyRadius * scale
+	if math.abs(self.Radius - self.Order) > ORDER_TOLERANCE * self.Radius then
+		self.Order = self.Radius
+	end
 
 	local blend = 1 - math.exp(-LEAN_RATE * dt)
-	self._leanX += (subject.VX / MAX_SPEED - self._leanX) * blend
-	self._leanZ += (subject.VZ / MAX_SPEED - self._leanZ) * blend
+	self._leanX += (math.clamp(subject.VX / MAX_SPEED, -1, 1) - self._leanX) * blend
+	self._leanZ += (math.clamp(subject.VZ / MAX_SPEED, -1, 1) - self._leanZ) * blend
 	return self._vanishing == nil or self._vanishing < VANISH_SECONDS
 end
 
--- `height` is the height over the floor of the lowest opaque layer of this cell.
-function CellView.Draw(self: CellView, frame: Frame, height: number)
-	local subject = self._subject
+local function hideAll(shapes: { Shape.Shape }, canvas: Canvas.Canvas)
+	for _, shape in shapes do
+		shape:Hide(canvas)
+	end
+end
+
+-- Draws the pattern of the skin, turning. Returns the next free height.
+function CellView._drawPattern(self: CellView, frame: Frame, height: number): number
+	local canvas = frame.Canvas
+	local contender = self._subject.Contender
+	local skin = Config.Skins[contender.Skin]
+	self:_weave(contender.Skin, contender.ColorIndex)
 	local radius = self.Radius
-	local cameraX, cameraZ = frame.CameraX, frame.CameraZ
-	for index, layer in self._layers do
-		local style = layer.Style
-		local x, z = subject.X, subject.Z
-		if style.Name == "Core" then
-			local time = self._age + self._phase
-			x += (self._leanX * STYLE.CoreLean + math.sin(time * 1.1) * DRIFT) * radius
-			z += (self._leanZ * STYLE.CoreLean + math.cos(time * 0.8) * DRIFT) * radius
-		elseif style.Name == "Gloss" then
-			x -= STYLE.GlossOffset * radius
-			z -= STYLE.GlossOffset * radius
+	local turn = math.rad(skin.Spin) * (frame.Time + self._phase)
+	local sin, cos = math.sin(turn), math.cos(turn)
+	local layers = 0
+	for index, piece in skin.Shapes do
+		local x = piece.X * cos - piece.Z * sin + self._leanX * piece.Look
+		local z = piece.X * sin + piece.Z * cos + self._leanZ * piece.Look
+		x, z = self._x + x * radius, self._z + z * radius
+		local level = height + (piece.Layer - 1) * canvas.Step
+		if piece.Round then
+			self._pattern[index]:Disc(canvas, level, x, z, piece.Width / 2 * radius, frame.Quality.Discs)
+		else
+			local angle = turn + math.rad(piece.Angle)
+			self._pattern[index]:Box(canvas, level, x, z, piece.Width * radius, piece.Length * radius, angle)
 		end
+		layers = math.max(layers, piece.Layer)
+	end
+	return height + layers * canvas.Step
+end
 
-		local layerHeight = if index == 1 then frame.HaloHeight else height + (index - 2) * frame.Step
-		local perspective = 1 - layerHeight / frame.Altitude
-		local diameter = math.max(2 * radius * style.Radius * perspective, 0.05)
-		local resized = math.abs(diameter - layer.Diameter) > SIZE_TOLERANCE * diameter
-		if resized then
-			layer.Diameter = diameter
-		end
-		local place = CFrame.new(
-			cameraX + (x - cameraX) * perspective,
-			FLOOR_Y + layerHeight - THICKNESS / 2,
-			cameraZ + (z - cameraZ) * perspective
-		)
-		for disc, part in layer.Parts do
-			if resized then
-				part.Size = Parts.discSize(diameter / 2, THICKNESS)
-			end
-			table.insert(frame.Parts, part)
-			table.insert(frame.Places, place * Parts.DISC_TURNS[disc])
-		end
-		if resized and style.Name == "Membrane" then
-			self._billboard.StudsOffset = Vector3.new(0, -diameter / 2 * STYLE.NameOffset, 0)
+function CellView._drawCrown(self: CellView, frame: Frame, height: number): number
+	local canvas, shapes = frame.Canvas, self._crown
+	if #shapes == 0 then
+		for index, piece in CrownBlueprint do
+			shapes[index] = Shape.new(self._container, "Crown", piece.Round)
+			shapes[index]:Paint(if piece.Jewel then THEME.Jewel else THEME.Crown)
 		end
 	end
-
-	if frame.TextSize ~= self._textSize then
-		self._textSize = frame.TextSize
-		self._label.TextSize = frame.TextSize
-		self._billboard.Size = UDim2.fromOffset(frame.TextSize * 14, frame.TextSize * 1.6)
+	local radius = self.Radius
+	local width = math.max(2 * radius * CROWN_WIDTH, MIN_CROWN_PIXELS / canvas.PixelsPerStud)
+	local top = self._z - radius - width * 0.3
+	for index, piece in CrownBlueprint do
+		local shape = shapes[index]
+		local x, z = self._x + piece.X * width, top + piece.Z * width
+		local level = height + (piece.Layer - 1) * canvas.Step
+		if piece.Round then
+			shape:Disc(canvas, level, x, z, piece.Width / 2 * width, frame.Quality.Discs)
+		else
+			shape:Box(canvas, level, x, z, piece.Width * width, piece.Length * width, math.rad(piece.Angle))
+		end
 	end
+	return height + 2 * canvas.Step
+end
+
+function CellView._write(self: CellView, frame: Frame, pixels: number)
+	local subject = self._subject
+	local visible = (frame.Names or frame.Masses) and pixels >= Config.Quality.NamePixels and self._vanishing == nil
+	self._billboard.Enabled = visible
+	if not visible then
+		return
+	end
+	self._billboard.Parent = self._membrane:Anchor()
+	self._billboard.StudsOffset = Vector3.new(0, -self.Radius * STYLE.NameOffset, 0)
+
+	local size = frame.TextSize
+	if size ~= self._textSize then
+		self._textSize = size
+		self._billboard.Size = UDim2.fromOffset(size * 14, size * 2.6)
+		self._name.Size = UDim2.new(1, 0, 0, size * 1.4)
+		self._name.TextSize = size
+		self._mass.Size = UDim2.new(1, 0, 0, size * 1.2)
+		self._mass.TextSize = math.round(size * 0.82)
+	end
+	self._name.Visible = frame.Names
+	self._mass.Visible = frame.Masses
+	self._mass.Position = UDim2.fromOffset(0, if frame.Names then size * 1.3 else 0)
+	local mass = math.round(subject.Mass)
+	if mass ~= self._massShown and self._massTime <= 0 then
+		self._massShown = mass
+		self._massTime = MASS_SECONDS
+		self._mass.Text = tostring(mass)
+	end
+end
+
+-- Draws the cell from `height` up, and returns the first height that is free above it.
+function CellView.Draw(self: CellView, frame: Frame, height: number): number
+	local canvas = frame.Canvas
+	local radius, x, z = self.Radius, self._x, self._z
+	if not canvas:Shows(x, z, radius * 1.5) then
+		if self._visible then
+			self:Hide(canvas)
+		end
+		return height
+	end
+	self._visible = true
+	local pixels = radius * canvas.PixelsPerStud
+	local quality, step = frame.Quality, canvas.Step
+	local discs = quality.Discs
+
+	if pixels >= quality.Detail then
+		self._halo:Disc(canvas, frame.HaloHeight, x, z, radius * STYLE.Halo, discs)
+	else
+		self._halo:Hide(canvas)
+	end
+	if self._subject.Shielded then
+		local pulse = 1 + 0.03 * math.sin(frame.Time * 7)
+		self._shield:Disc(canvas, height, x, z, radius * STYLE.Shield * pulse, discs)
+		height += step
+	else
+		self._shield:Hide(canvas)
+	end
+	self._membrane:Disc(canvas, height, x, z, radius, discs)
+	self._body:Disc(canvas, height + step, x, z, radius * STYLE.Body, discs)
+	height += 2 * step
+
+	local skin = Config.Skins[self._subject.Contender.Skin]
+	if pixels >= quality.Pattern and #skin.Shapes > 0 then
+		height = self:_drawPattern(frame, height)
+	else
+		hideAll(self._pattern, canvas)
+	end
+	if pixels >= quality.Detail and skin.Core then
+		local time = frame.Time + self._phase
+		local coreX = self._leanX * STYLE.CoreLean + math.sin(time * 1.1) * DRIFT
+		local coreZ = self._leanZ * STYLE.CoreLean + math.cos(time * 0.8) * DRIFT
+		self._core:Disc(canvas, height, x + coreX * radius, z + coreZ * radius, radius * STYLE.Core, discs)
+		height += step
+	else
+		self._core:Hide(canvas)
+	end
+	if pixels >= quality.Detail then
+		local offset = STYLE.GlossOffset * radius
+		self._gloss:Disc(canvas, height, x - offset, z - offset, radius * STYLE.Gloss, discs)
+		height += step
+	else
+		self._gloss:Hide(canvas)
+	end
+	if self.Crowned and self._vanishing == nil then
+		height = self:_drawCrown(frame, height)
+	else
+		hideAll(self._crown, canvas)
+	end
+	self:_write(frame, pixels)
+	return height
+end
+
+-- Takes everything out of the screen.
+function CellView.Hide(self: CellView, canvas: Canvas.Canvas)
+	self._visible = false
+	self._billboard.Enabled = false
+	hideAll({ self._halo, self._shield, self._membrane, self._body, self._core, self._gloss }, canvas)
+	hideAll(self._pattern, canvas)
+	hideAll(self._crown, canvas)
 end
 
 return CellView

@@ -7,7 +7,6 @@ return function(test)
 	local sandbox = Engine.new():Sandbox()
 	local Config = sandbox:Require("Shared/Config")
 	local CellMath = sandbox:Require("Shared/Simulation/CellMath")
-	local PointerAim = sandbox:Require("Client/Input/PointerAim")
 	local Joystick = sandbox:Require("Client/Input/Joystick")
 	local CameraMath = sandbox:Require("Client/View/CameraMath")
 
@@ -17,24 +16,6 @@ return function(test)
 	local function length(x: number, z: number): number
 		return math.sqrt(x * x + z * z)
 	end
-
-	-- Mouse
-
-	test("the cell goes towards the cursor and stops on it", function()
-		local radius = 10
-		check.equal(length(PointerAim.direction(1, 1, radius)), 0, "inside the dead zone")
-		local x, z = PointerAim.direction(30, -40, radius)
-		check.near(x, 0.6, 1e-9)
-		check.near(z, -0.8, 1e-9)
-		local previous = 0
-		for distance = 0, 30 do
-			local throttle = length(PointerAim.direction(distance, 0, radius))
-			check.that(throttle >= previous and throttle <= 1 + 1e-9, `throttle at {distance} studs`)
-			check.that(throttle - previous < 0.2, "the throttle jumps")
-			previous = throttle
-		end
-		check.equal(previous, 1)
-	end)
 
 	-- Joystick
 
@@ -73,19 +54,6 @@ return function(test)
 
 	-- Camera
 
-	test("the view grows with the cell, less than the cell itself", function()
-		check.near(CameraMath.viewHeight(CellMath.radius(Config.Cell.StartMass)), CAMERA.BaseViewHeight, 1e-9)
-		local previousView, previousShare = 0, 0
-		for mass = Config.Cell.StartMass, Config.Cell.MaxMass, 100 do
-			local radius = CellMath.radius(mass)
-			local view = CameraMath.viewHeight(radius)
-			check.that(view > previousView, "the view shrinks")
-			check.that(radius / view > previousShare, "a bigger cell looks smaller")
-			previousView, previousShare = view, radius / view
-		end
-		check.that(previousShare < 0.25, `the biggest cell fills {previousShare} of the screen height`)
-	end)
-
 	test("no screen shape sees farther than the reference", function()
 		local tangent = math.tan(math.rad(CAMERA.FieldOfView) / 2)
 		for _, aspect in { 0.46, 1, 4 / 3, 16 / 10, 16 / 9, 19.5 / 9, 21 / 9, 32 / 9 } do
@@ -96,6 +64,7 @@ return function(test)
 				height >= 100 - 1e-9 or height * aspect >= 100 * CAMERA.ReferenceAspect - 1e-9,
 				`{aspect}: sees less than it could`
 			)
+			check.near(CameraMath.visibleHeight(CameraMath.altitude(100, aspect)), height, 1e-9)
 		end
 	end)
 
@@ -109,5 +78,107 @@ return function(test)
 			check.near(x, case[3], 0.01, `x at pixel {case[1]}, {case[2]}`)
 			check.near(z, case[4], 0.01, `z at pixel {case[1]}, {case[2]}`)
 		end
+	end)
+
+	-- What the controls ask for, with the real controller of a client that is not connected
+
+	local function controller(options: any): (any, any, any)
+		local engine = Engine.new({ Wild = false })
+		engine:StartServer()
+		local client = engine:Join(options)
+		engine:Run(0.5)
+		local input = client:Require("Client/Controllers/InputController")
+		input:SetEnabled(true)
+		return engine, client, input
+	end
+
+	local function body(places: { { number } }): any
+		local Body = sandbox:Require("Shared/Simulation/Body")
+		local group = Body.new()
+		for _, place in places do
+			Body.add(group, place[1], place[2], place[3], 0)
+		end
+		return group
+	end
+
+	test("the cursor points at a place of the arena", function()
+		local _, client, input = controller({ Screen = roblox.Vector2.new(1600, 900) })
+		client.Camera.CFrame = CameraMath.cframe(40, -70, CameraMath.altitude(90, 16 / 9))
+		client.Mouse = roblox.Vector2.new(1600, 900)
+		local x, z = input:GetTarget(body({ { 0, 0, 20 } }))
+		check.near(x, 120, 0.01)
+		check.near(z, -25, 0.01)
+	end)
+
+	test("the joystick asks for the speed that its distance means", function()
+		local _, client, input = controller({ Screen = roblox.Vector2.new(844, 390), Touch = true })
+		local finger = client:Touch(150, 200)
+		local group = body({ { 100, 50, 400 } })
+		local radius = CellMath.radius(400)
+		local x, z = input:GetTarget(group)
+		check.near(length(x - 100, z - 50), 0, 1e-9, "a finger that has not moved")
+		finger:Move(150 + 500, 200)
+		x, z = input:GetTarget(group)
+		check.near(x - 100, Config.Cell.FullSpeed * radius, 1e-6, "at full speed")
+		check.near(z - 50, 0, 1e-6)
+		finger:Lift()
+		x, z = input:GetTarget(group)
+		check.near(length(x - 100, z - 50), 0, 1e-9, "after lifting the finger")
+	end)
+
+	test("with the joystick, the cells of a group go to the same place", function()
+		local _, client, input = controller({ Screen = roblox.Vector2.new(844, 390), Touch = true })
+		client:Touch(150, 200):Move(150, 700)
+		local group = body({ { 0, 0, 200 }, { 80, 0, 200 } })
+		local x, z = input:GetTarget(group)
+		check.near(x, 40, 1e-6)
+		-- Far enough for both to go at full speed and get closer to each other.
+		check.that(z > Config.Cell.FullSpeed * CellMath.radius(200) + 40, `the place is only {z} studs away`)
+	end)
+
+	test("keys and mouse buttons do each action once, and throwing repeats", function()
+		local KeyCode, UserInputType = roblox.Enum.KeyCode, roblox.Enum.UserInputType
+		local _, client, input = controller({})
+		for _, key in { KeyCode.Space, UserInputType.MouseButton1 } :: { any } do
+			client:Press(key)
+			check.equal(table.concat({ input:TakeActions() }, " "), "1 0", tostring(key))
+			check.equal(table.concat({ input:TakeActions() }, " "), "0 0", "a second time")
+		end
+		for _, key in { KeyCode.W, KeyCode.E, UserInputType.MouseButton2 } :: { any } do
+			local release = client:Hold(key)
+			check.equal(table.concat({ input:TakeActions() }, " "), "2 2", tostring(key))
+			check.equal(table.concat({ input:TakeActions() }, " "), "0 2", "while it is held")
+			release()
+			check.equal(table.concat({ input:TakeActions() }, " "), "0 0", "once released")
+			client:Press(key)
+			check.equal(table.concat({ input:TakeActions() }, " "), "2 0", "a very short press")
+		end
+	end)
+
+	test("keys that belong to a text box or to the interface do nothing", function()
+		local _, client, input = controller({})
+		client:Hold(roblox.Enum.KeyCode.Space, true)
+		client:Hold(roblox.Enum.KeyCode.W, true)
+		check.equal(table.concat({ input:TakeActions() }, " "), "0 0")
+	end)
+
+	test("nothing stays pressed when the controls are turned off", function()
+		local _, client, input = controller({})
+		client:Hold(roblox.Enum.KeyCode.W)
+		client:Press(roblox.Enum.KeyCode.Space)
+		input:SetEnabled(false)
+		check.equal(table.concat({ input:TakeActions() }, " "), "0 0")
+		client:Press(roblox.Enum.KeyCode.Space)
+		check.equal(table.concat({ input:TakeActions() }, " "), "0 0", "while they are off")
+	end)
+
+	test("the controls follow the device in use", function()
+		local engine, client, input = controller({})
+		check.equal(input.UsesTouch, false)
+		client:SetTouch(true)
+		engine:Run(0.1)
+		check.equal(input.UsesTouch, true)
+		client:SetTouch(false)
+		check.equal(input.UsesTouch, false)
 	end)
 end

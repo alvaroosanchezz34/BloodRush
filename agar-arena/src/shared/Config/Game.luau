@@ -6,11 +6,10 @@
 
 return {
 	Title = "AGAR ARENA",
-	Version = "0.2.0",
-	Phase = "Phase 2: Food and growth",
+	Version = "1.0.0",
 
 	-- Players per server the game is designed for. The real limit is set in the experience
-	-- settings (Creator Hub); this value is used to size and validate network packets.
+	-- settings (Creator Hub) and should not be higher than this.
 	MaxPlayers = 30,
 
 	-- Least severe level printed to the output: "Debug" | "Info" | "Warn" | "Error".

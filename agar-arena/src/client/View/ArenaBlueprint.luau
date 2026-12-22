@@ -7,7 +7,8 @@
 	Pieces are stacked in levels a fixed distance apart, so two of them never share the
 	same height where they overlap (that would flicker). All of them are under level 0, the
 	playing surface: the camera has perspective, and what is higher or lower than that
-	surface looks out of place towards the edges of the screen.
+	surface looks out of place towards the edges of the screen. Between the floor and the
+	ring there is room for the whirlpools, which are drawn by their own controller.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,7 +21,11 @@ local RADIUS = ARENA.Radius
 
 local LEVEL = 0.15 -- studs between levels
 local MAX_PART_SIZE = 2048 -- Roblox limit per axis
-local FLOOR_LEVEL = -(ARENA.Bands + 5)
+local RING_LEVEL = -1
+local WHIRLPOOL_LEVEL = -8 -- the lowest one that whirlpools can use; the ring is the limit
+local CENTER_LEVEL = WHIRLPOOL_LEVEL - 1
+local GRID_LEVEL = CENTER_LEVEL - 2
+local FLOOR_LEVEL = GRID_LEVEL - 2 - ARENA.Bands
 local BACKDROP_LEVEL = FLOOR_LEVEL - 40
 local GLOW_WIDTH = 210 -- how far the glow reaches outside the ring
 local GLOW_STEPS = 16
@@ -40,6 +45,7 @@ export type Piece = {
 
 local ArenaBlueprint = {
 	LEVEL = LEVEL,
+	WHIRLPOOL_LEVEL = WHIRLPOOL_LEVEL,
 }
 
 local function disc(name: string, radius: number, level: number, color: Color3): Piece
@@ -124,7 +130,7 @@ local function addGrid(pieces: { Piece })
 		local major = line % grid.MajorEvery == 0
 		local name = if major then "MajorLine" else "Line"
 		local width = if major then grid.MajorLineWidth else grid.LineWidth
-		local level = if major then -3 else -4
+		local level = if major then GRID_LEVEL else GRID_LEVEL - 1
 		local color = if major then COLORS.MajorGridLine else COLORS.GridLine
 		table.insert(pieces, box(name, offset, 0, level, width, length, color))
 		table.insert(pieces, box(name, 0, offset, level, length, width, color))
@@ -133,8 +139,8 @@ end
 
 local function addCenter(pieces: { Piece })
 	local radius = ARENA.Grid.Spacing * 0.6
-	table.insert(pieces, disc("CenterRing", radius, -2, COLORS.MajorGridLine))
-	table.insert(pieces, disc("CenterFill", radius - ARENA.Grid.MajorLineWidth, -1, COLORS.FloorCenter))
+	table.insert(pieces, disc("CenterRing", radius, CENTER_LEVEL - 1, COLORS.MajorGridLine))
+	table.insert(pieces, disc("CenterFill", radius - ARENA.Grid.MajorLineWidth, CENTER_LEVEL, COLORS.FloorCenter))
 end
 
 local function addBorder(pieces: { Piece })
@@ -146,7 +152,7 @@ local function addBorder(pieces: { Piece })
 	for index = 1, border.Segments do
 		local angle = index * step
 		-- Neighbours overlap on the inside, so they alternate between two heights.
-		local level = -1 + index % 2 * 0.25
+		local level = RING_LEVEL + index % 2 * 0.25
 		local piece = box(
 			"Border",
 			middle * math.cos(angle),

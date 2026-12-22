@@ -1,23 +1,31 @@
 --!strict
 --[[
 	CellViewController
-	Gives every cell a CellView and moves all of them with a single engine call per frame.
-	Bigger cells are drawn over smaller ones. Views of cells that disappear are reused.
+	Draws the cells and the crystals. They form one stack, sorted by size: the big ones are
+	over the small ones, and a cell smaller than a crystal hides under it. Views of cells
+	that disappear are reused.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Config = require(ReplicatedStorage.Shared.Config)
+local Crystals = require(ReplicatedStorage.Shared.Simulation.Crystals)
+
 local ArenaBlueprint = require(script.Parent.Parent.View.ArenaBlueprint)
+local Canvas = require(script.Parent.Parent.View.Canvas)
 local CellView = require(script.Parent.Parent.View.CellView)
+local CrystalView = require(script.Parent.Parent.View.CrystalView)
 local CameraController = require(script.Parent.CameraController)
+local EventController = require(script.Parent.EventController)
+local ProfileController = require(script.Parent.ProfileController)
+local QualityController = require(script.Parent.QualityController)
+local RankingController = require(script.Parent.RankingController)
+local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
 
 local HALO_HEIGHT = ArenaBlueprint.LEVEL -- just over the food
-
--- Distance between layers: the least that the depth buffer can tell apart, which grows
--- with the square of the distance to the camera.
-local MIN_STEP = 0.02
-local STEP_PER_SQUARE_STUD = 2.4e-7
+local CRYSTAL_RADIUS = Config.Hazards.Crystals.Radius
 
 -- Names take about the same fraction of any screen, within what is comfortable to read.
 local TEXT_FRACTION = 0.018
@@ -27,38 +35,41 @@ local MAX_TEXT_SIZE = 28
 local folder = Instance.new("Folder")
 folder.Name = "Cells"
 
+local canvas = Canvas.new()
 local frame: CellView.Frame = { -- reused on every frame
-	Parts = {},
-	Places = {},
-	CameraX = 0,
-	CameraZ = 0,
-	Altitude = 1,
+	Canvas = canvas,
+	Quality = QualityController.Current,
 	HaloHeight = HALO_HEIGHT,
-	Step = MIN_STEP,
 	TextSize = MIN_TEXT_SIZE,
+	Names = true,
+	Masses = true,
+	Time = 0,
 }
-local views: { CellView.CellView } = {} -- everything on screen, sorted by size
+local views: { CellView.CellView } = {}
 local viewOf: { [WorldController.Cell]: CellView.CellView } = {}
 local pool: { CellView.CellView } = {}
+local crystalViews: { CrystalView.CrystalView } = {}
+local stack: { any } = {} -- cells and crystals, from bottom to top
 
 local CellViewController = {
 	Priority = 40,
 	Folder = folder,
-	Top = HALO_HEIGHT, -- first height over the floor that is above every cell
+	Top = HALO_HEIGHT, -- first height that is above every cell
 }
 
 local function takeView(cell: WorldController.Cell): CellView.CellView
-	local view = table.remove(pool)
-	if view then
-		view:Show(cell)
-		return view
+	local used = table.remove(pool)
+	if used then
+		used:Show(cell :: any)
+		return used
 	end
-	return CellView.new(cell)
+	local view = CellView.new(cell :: any)
+	view:SetParent(folder)
+	return view
 end
 
 local function onCellAdded(cell: WorldController.Cell)
 	local view = takeView(cell)
-	view:SetParent(folder)
 	viewOf[cell] = view
 	table.insert(views, view)
 end
@@ -66,53 +77,121 @@ end
 local function onCellRemoved(cell: WorldController.Cell)
 	local view = viewOf[cell]
 	if view then
-		viewOf[cell] = nil
 		view:Vanish()
 	end
 end
 
--- Order of drawing, from bottom to top. Cells of the same size need a fixed order too:
+local function onAbsorb(event: any)
+	local view = if event.Cell then viewOf[event.Cell] else nil
+	if view and event.Eater then
+		view:SinkInto(event.Eater)
+	end
+end
+
+local function onContenderChanged(contender: WorldController.Contender)
+	for cell, view in viewOf do
+		if cell.Contender == contender then
+			view:Dress()
+		end
+	end
+end
+
+local function updateCells(dt: number)
+	local king = RankingController.Ranking.King
+	local kingRadius = 0
+	for cell, view in viewOf do
+		if not view:Animate(dt) then
+			view:Hide(canvas)
+			viewOf[cell] = nil
+			table.remove(views, table.find(views, view))
+			table.insert(pool, view)
+		elseif cell.Owner == king then
+			kingRadius = math.max(kingRadius, view.Radius)
+		end
+	end
+	-- Only the biggest cell of the king wears the crown.
+	for cell, view in viewOf do
+		view.Crowned = cell.Owner == king and view.Radius == kingRadius
+	end
+end
+
+-- True when some own cell is big enough to be shattered by a crystal.
+local function isBreakable(): boolean
+	for _, cell in WorldController.OwnCells do
+		if cell.Radius > CRYSTAL_RADIUS then
+			return true
+		end
+	end
+	return false
+end
+
+local function updateCrystals(dt: number)
+	local crystals, now = EventController.Crystals, WorldController.DrawTick
+	local isDanger = isBreakable()
+	for index, view in crystalViews do
+		local x, z = crystals:At(index, now)
+		view:Animate(dt, crystals:IsStanding(index), x, z, isDanger)
+		-- A player who takes shelter under a crystal has to see their own cell.
+		for _, cell in WorldController.OwnCells do
+			local own = viewOf[cell]
+			if own and own.Order < CRYSTAL_RADIUS and (cell.X - x) ^ 2 + (cell.Z - z) ^ 2 < CRYSTAL_RADIUS ^ 2 then
+				own.Order = CRYSTAL_RADIUS + own.Order / 1000
+			end
+		end
+	end
+end
+
+-- Order of drawing, from bottom to top. Things of the same size need a fixed order too:
 -- without it they would swap places on every frame and flicker where they overlap.
-local function isBelow(a: CellView.CellView, b: CellView.CellView): boolean
-	if a.Radius ~= b.Radius then
-		return a.Radius < b.Radius
+local function isBelow(a: any, b: any): boolean
+	if a.Order ~= b.Order then
+		return a.Order < b.Order
 	end
 	return a.Id < b.Id
 end
 
 function CellViewController.Init(_self: any)
 	folder.Parent = Workspace
+	for index = 1, Crystals.COUNT do
+		crystalViews[index] = CrystalView.new(folder, index)
+	end
 	WorldController.CellAdded:Connect(onCellAdded)
 	WorldController.CellRemoved:Connect(onCellRemoved)
+	WorldController.ContenderChanged:Connect(onContenderChanged)
+	EventController.Absorb:Connect(onAbsorb)
+	EventController.Push:Connect(function(event: any)
+		crystalViews[event.Crystal]:Hit()
+	end)
 end
 
 function CellViewController.Update(self: any, dt: number)
-	for index = #views, 1, -1 do
-		local view = views[index]
-		if not view:Animate(dt) then
-			view:SetParent(nil)
-			table.remove(views, index)
-			table.insert(pool, view)
-		end
-	end
-	if #views == 0 then
-		return
-	end
-	table.sort(views, isBelow)
+	canvas:Begin(CameraController)
+	updateCells(dt)
+	updateCrystals(dt)
 
-	local altitude = CameraController.Altitude
+	table.clear(stack)
+	table.move(views, 1, #views, 1, stack)
+	table.move(crystalViews, 1, #crystalViews, #stack + 1, stack)
+	table.sort(stack, isBelow)
+
 	local camera = Workspace.CurrentCamera :: Camera
 	local textSize = math.round(camera.ViewportSize.Y * TEXT_FRACTION)
-	table.clear(frame.Parts)
-	table.clear(frame.Places)
-	frame.CameraX, frame.CameraZ, frame.Altitude = CameraController.X, CameraController.Z, altitude
-	frame.Step = math.max(MIN_STEP, altitude * altitude * STEP_PER_SQUARE_STUD)
 	frame.TextSize = math.clamp(textSize, MIN_TEXT_SIZE, MAX_TEXT_SIZE)
-	for index, view in views do
-		view:Draw(frame, HALO_HEIGHT + (1 + (index - 1) * CellView.STEPS) * frame.Step)
+	frame.Quality = QualityController.Current
+	-- Behind a menu they would get mixed up with its texts.
+	frame.Names = not ScreenController.Dimmed and ProfileController:Setting("Names") == 1
+	frame.Masses = not ScreenController.Dimmed and ProfileController:Setting("Masses") == 1
+	frame.Time += dt
+	local height = HALO_HEIGHT + canvas.Step
+	for _, view in stack do
+		if view.Hit then
+			height = view:Draw(canvas, height, HALO_HEIGHT, frame.Time, frame.Quality.Discs)
+		else
+			height = view:Draw(frame, height)
+		end
 	end
-	self.Top = HALO_HEIGHT + (1 + #views * CellView.STEPS) * frame.Step
-	Workspace:BulkMoveTo(frame.Parts, frame.Places, Enum.BulkMoveMode.FireCFrameChanged)
+	self.Top = height
+	canvas:Flush()
 end
 
 return CellViewController

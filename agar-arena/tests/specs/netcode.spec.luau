@@ -1,22 +1,36 @@
+--[[
+	The parts of the client that hide the network: clocks, prediction of the own cells and
+	drawing of the others.
+]]
+
 local Engine = require("../harness/Engine")
 local check = require("../harness/check")
 
 return function(test)
-	local engine = Engine.new({ Seed = 5 })
+	local engine = Engine.new({ Seed = 5, Hazards = false })
 	local sandbox = engine:Sandbox()
 	local Config = sandbox:Require("Shared/Config")
-	local CellMotion = sandbox:Require("Shared/Simulation/CellMotion")
+	local Body = sandbox:Require("Shared/Simulation/Body")
+	local Intent = sandbox:Require("Shared/Simulation/Intent")
 	local CellTrack = sandbox:Require("Client/Netcode/CellTrack")
-	local PredictedCell = sandbox:Require("Client/Netcode/PredictedCell")
+	local PredictedBody = sandbox:Require("Client/Netcode/PredictedBody")
 	local Predictor = sandbox:Require("Client/Netcode/Predictor")
 	local SnapshotClock = sandbox:Require("Client/Netcode/SnapshotClock")
 	local TickClock = sandbox:Require("Client/Netcode/TickClock")
 
 	local NET = Config.Net
-	local DT = 1 / NET.TickRate
+	local QUIET = { Thrown = function() end, Joined = function() end, Drained = function() end }
 
-	local function state(x: number, z: number, vx: number?): any
-		return { Id = 1, X = x, Z = z, VX = vx or 0, VZ = 0, Mass = Config.Cell.StartMass }
+	-- Every cell is { x, z, mass }.
+	local function body(...: { number }): any
+		local group = Body.new()
+		for _, place in { ... } do
+			Body.add(group, place[1], place[2], place[3], 1e6)
+		end
+		return group
+	end
+	local function own(group: any): any
+		return { Body = group, ShieldTicks = 0 }
 	end
 
 	-- TickClock
@@ -68,86 +82,151 @@ return function(test)
 
 	-- Predictor
 
-	test("prediction gives exactly the same result as the server", function()
-		local predictor = Predictor.new()
-		local server = state(10, 20)
+	test("prediction gives exactly the same result as the server, whatever the player does", function()
+		local predictor = Predictor.new(QUIET)
+		local server = body({ 10, 20, 5000 })
 		predictor:Reset(100, server)
-		for tick = 101, 400 do
-			local x, z = math.cos(tick / 20), math.sin(tick / 20)
-			predictor:Step(x, z)
-			CellMotion.step(server, x, z, DT)
-			check.equal(predictor:IsMisplaced(tick, server), false)
-			check.equal(predictor:HasOtherMass(tick, server), false)
+		for tick = 101, 700 do
+			local x, z = 300 * math.cos(tick / 20), 300 * math.sin(tick / 20)
+			local actions = if tick % 90 == 0 then Intent.SPLIT elseif tick % 7 == 0 then Intent.THROW else 0
+			predictor:Step(x, z, actions)
+			Body.step(server, tick, { X = x, Z = z, Actions = actions })
+			local misplaced, changed = predictor:Compare(tick, server)
+			check.equal(misplaced or changed, false, `disagreement on tick {tick}`)
 		end
-		local x, z = predictor:Sample(1)
-		check.equal(x, server.X)
-		check.equal(z, server.Z)
+		check.that(#server.Pieces > 4, "nothing was divided")
+		for index, piece in predictor:Current().Pieces do
+			check.equal(piece.X, server.Pieces[index].X)
+			check.equal(piece.Z, server.Pieces[index].Z)
+		end
 	end)
 
-	test("a correction replays the inputs made since then", function()
-		local predictor = Predictor.new()
-		predictor:Reset(0, state(0, 0))
-		for _ = 1, 20 do
-			predictor:Step(1, 0)
+	test("a correction replays the inputs made since then, actions included", function()
+		local predictor = Predictor.new(QUIET)
+		predictor:Reset(0, body({ 0, 0, 200 }))
+		for tick = 1, 20 do
+			predictor:Step(500, 0, if tick == 15 then Intent.SPLIT else 0)
 		end
 		-- The server did not receive the first ten inputs.
-		local server = state(0, 0)
-		for _ = 1, 10 do
-			CellMotion.step(server, 0, 0, DT)
+		local server = body({ 0, 0, 200 })
+		for tick = 1, 10 do
+			Body.step(server, tick, { X = 0, Z = 0, Actions = 0 })
 		end
-		check.equal(predictor:IsMisplaced(10, server), true)
+		check.equal((predictor:Compare(10, server)), true)
 		predictor:Replay(10, server)
-		for _ = 11, 20 do
-			CellMotion.step(server, 1, 0, DT)
+		for tick = 11, 20 do
+			Body.step(server, tick, { X = 500, Z = 0, Actions = if tick == 15 then Intent.SPLIT else 0 })
 		end
 		check.equal(predictor.Tick, 20)
-		check.near((predictor:Sample(1)), server.X, 1e-9)
+		check.equal(#predictor:Current().Pieces, 2)
+		for index, piece in predictor:Current().Pieces do
+			check.equal(piece.X, server.Pieces[index].X)
+		end
+	end)
+
+	test("what happens on a tick is only told once, not each time that it is replayed", function()
+		local throws, joins = 0, 0
+		local predictor = Predictor.new({
+			Thrown = function()
+				throws += 1
+			end,
+			Joined = function()
+				joins += 1
+			end,
+			Drained = function() end,
+		})
+		local start = body({ 0, 0, 200 }, { 3, 0, 100 })
+		start.Pieces[1].MergeTick, start.Pieces[2].MergeTick = 0, 0
+		predictor:Reset(0, start)
+		predictor:Step(500, 0, Intent.THROW)
+		predictor:Step(500, 0, 0)
+		check.equal(joins, 1)
+		check.equal(throws, 2)
+		predictor:Replay(0, start)
+		check.equal(joins, 1, "joins after replaying")
+		check.equal(throws, 2, "throws after replaying")
+	end)
+
+	test("what happens is told with the tick in which it happens", function()
+		local predictor, told
+		predictor = Predictor.new({
+			Thrown = function()
+				told = predictor.Tick
+			end,
+			Joined = function() end,
+			Drained = function() end,
+		})
+		predictor:Reset(50, body({ 0, 0, 200 }))
+		predictor:Step(500, 0, 0)
+		predictor:Step(500, 0, Intent.THROW)
+		check.equal(told, 52)
 	end)
 
 	test("the smallest bite of the biggest cell is noticed", function()
-		local predictor = Predictor.new()
-		local server = state(0, 0)
-		server.Mass = Config.Cell.MaxMass - 1
+		local predictor = Predictor.new(QUIET)
+		local server = body({ 0, 0, Config.Cell.MaxMass - 1 })
 		predictor:Reset(0, server)
-		predictor:Step(0, 0)
-		CellMotion.step(server, 0, 0, DT)
-		check.equal(predictor:HasOtherMass(1, server), false, "after losing mass as expected")
-		server.Mass += 1
-		check.equal(predictor:HasOtherMass(1, server), true, "after eating")
-		check.equal(predictor:IsMisplaced(1, server), false)
+		predictor:Step(0, 0, 0)
+		Body.step(server, 1, { X = 0, Z = 0, Actions = 0 })
+		local misplaced, changed = predictor:Compare(1, server)
+		check.equal(changed, false, "after losing mass as expected")
+		Body.setMass(server.Pieces[1], server.Pieces[1].Mass + 1)
+		misplaced, changed = predictor:Compare(1, server)
+		check.equal(changed, true, "after eating")
+		check.equal(misplaced, false)
 		predictor:Replay(1, server)
-		check.equal(predictor:Mass(), server.Mass)
+		check.equal(predictor:Current().Pieces[1].Mass, server.Pieces[1].Mass)
+	end)
+
+	test("losing or gaining a cell is noticed", function()
+		local predictor = Predictor.new(QUIET)
+		predictor:Reset(0, body({ 0, 0, 100 }, { 50, 0, 100 }))
+		predictor:Step(0, 0, 0)
+		for _, server in { body({ 0, 0, 100 }), body({ 0, 0, 100 }, { 50, 0, 100 }, { -50, 0, 100 }) } do
+			check.equal((select(2, predictor:Compare(1, server))), true)
+		end
 	end)
 
 	test("the history forgets old ticks", function()
-		local predictor = Predictor.new()
-		predictor:Reset(0, state(0, 0))
+		local predictor = Predictor.new(QUIET)
+		predictor:Reset(0, body({ 0, 0, 20 }))
 		for _ = 1, 200 do
-			predictor:Step(0.5, 0)
+			predictor:Step(0.5, 0, 0)
 		end
 		check.equal(predictor:Has(200), true)
 		check.equal(predictor:Has(200 - Predictor.SIZE + 1), true)
 		check.equal(predictor:Has(200 - Predictor.SIZE), false)
 		check.equal(predictor:Has(201), false)
-		check.equal((predictor:InputAt(200)), 0.5)
-		check.equal((predictor:InputAt(50)), 0)
+		check.equal(predictor:IntentAt(200).X, 0.5)
+		check.equal(predictor:IntentAt(50), nil)
 	end)
 
-	-- PredictedCell
+	-- PredictedBody
+
+	-- One that has been running for half a second, without moving.
+	local function predicted(...: { number }): any
+		local prediction = PredictedBody.new(QUIET)
+		prediction:OnSnapshot(100, own(body(...)), nil, 0.1)
+		for _ = 1, 30 do
+			prediction:Update(1 / 60, 0, 0, 0, 0)
+		end
+		return prediction
+	end
 
 	test("a correction does not move the cell on screen, it fades in", function()
-		local cell = PredictedCell.new()
-		cell:OnSnapshot(100, state(0, 0), nil, 0.1)
-		for _ = 1, 30 do
-			cell:Update(1 / 60, 0, 0)
-		end
+		-- So big that it does not move to go to a place that is 5 studs away.
+		local prediction = predicted({ 0, 0, 2000 })
+		local cell = prediction.Pieces[0]
 		local before = cell.X
-		cell:OnSnapshot(110, state(5, 0), nil, 0.1)
-		check.equal(cell.Corrections, 1)
+		local server = Body.new()
+		Body.copy(prediction._predictor:_entry(110).Body, server)
+		server.Pieces[1].X += 5
+		prediction:OnSnapshot(110, own(server), nil, 0.1)
+		check.equal(prediction.Corrections, 1)
 		check.near(cell.X, before, 1e-6, "position right after the correction")
 		local previous = cell.X
 		for _ = 1, 60 do
-			cell:Update(1 / 60, 0, 0)
+			prediction:Update(1 / 60, 0, 0, 0, 0)
 			check.that(cell.X >= previous - 1e-9 and cell.X - previous < 1, "the correction is not smooth")
 			previous = cell.X
 		end
@@ -155,13 +234,66 @@ return function(test)
 	end)
 
 	test("a huge correction is applied at once", function()
-		local cell = PredictedCell.new()
-		cell:OnSnapshot(100, state(0, 0), nil, 0.1)
-		for _ = 1, 30 do
-			cell:Update(1 / 60, 0, 0)
+		local prediction = predicted({ 0, 0, 20 })
+		local far = NET.SnapDistance + 60
+		prediction:OnSnapshot(110, own(body({ far, 0, 20 })), nil, 0.1)
+		check.near(prediction.Pieces[0].X, far, 15)
+	end)
+
+	test("cells come and go as the server says, without moving the ones that stay", function()
+		local prediction = predicted({ 0, 0, 50 })
+		local newest = body({ 0, 0, 50 }, { 80, 0, 60 })
+		prediction:OnSnapshot(110, own(newest), nil, 0.1)
+		check.near(prediction.Pieces[1].X, 80, 15)
+		check.near(prediction.Pieces[0].X, 0, 1e-6)
+		newest = body({ 0, 0, 50 }, { 80, 0, 60 })
+		table.remove(newest.Pieces, 1)
+		prediction:OnSnapshot(112, own(newest), nil, 0.1)
+		check.equal(prediction.Pieces[0], nil)
+		check.that(prediction.Pieces[1] ~= nil, "the wrong cell is gone")
+	end)
+
+	test("dividing is seen at once, from the inside of the cell", function()
+		local prediction = predicted({ 0, 0, 200 })
+		prediction:Update(1 / 60, 300, 0, Intent.SPLIT, 0)
+		prediction:Update(1 / 60, 300, 0, 0, 0)
+		local half = prediction.Pieces[1]
+		check.that(half ~= nil, "there is only one cell")
+		check.between(half.X, 0, 8, "where the new cell begins")
+		check.equal(#prediction:Newest().Pieces, 2, "it was divided more than once")
+	end)
+
+	test("an action between two ticks waits for the next one", function()
+		local prediction = predicted({ 0, 0, 200 })
+		local divided = false
+		for _ = 1, 20 do
+			-- A very fast screen: most frames have no tick.
+			local packet = prediction:Update(1 / 400, 300, 0, if divided then 0 else Intent.SPLIT, 0)
+			divided = true
+			if packet then
+				break
+			end
 		end
-		cell:OnSnapshot(110, state(NET.SnapDistance + 20, 0), nil, 0.1)
-		check.near(cell.X, NET.SnapDistance + 20, 0.01)
+		check.equal(#prediction:Newest().Pieces, 2)
+	end)
+
+	test("each packet carries the last intents, for when one is lost", function()
+		local InputCodec = sandbox:Require("Shared/Net/InputCodec")
+		local prediction = predicted({ 0, 0, 200 })
+		for _ = 1, 40 do
+			prediction:Update(1 / 60, 100, 50, 0, Intent.THROW)
+		end
+		local packet
+		repeat
+			packet = prediction:Update(1 / 60, 100, 50, 0, Intent.THROW)
+		until packet
+		local decoded = InputCodec.decode(packet)
+		check.equal(decoded.Tick, prediction:Tick())
+		check.equal(#decoded.Intents, NET.InputRedundancy)
+		for _, intent in decoded.Intents do
+			check.near(intent.X, 100, 0.02)
+			check.equal(intent.Actions, Intent.THROW)
+		end
 	end)
 
 	-- CellTrack and SnapshotClock
@@ -183,6 +315,9 @@ return function(test)
 		check.near((track:Sample(16)), 6, 1e-9, "extrapolated")
 		check.near((track:Sample(100)), 4 + NET.MaxExtrapolation, 1e-9, "extrapolation limit")
 		check.near((select(3, track:Sample(100))), 6, 1e-9, "the radius is not extrapolated")
+		check.equal(track:FirstTick(), 10)
+		check.equal(track:LastTick(), 14)
+		check.near((track:At(13)), 3, 1e-9, "a tick in the past")
 	end)
 
 	test("late news about another cell fade in instead of making it jump", function()
