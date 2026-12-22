@@ -147,6 +147,7 @@ The automatic checks cannot see any of this:
 - Hats do not shake, and in the middle of a fight it is still clear who is bigger.
 - Nothing flickers where cells, crystals, trails and lines overlap, at any zoom.
 - The windows and the summary are well placed on a wide monitor, a phone with a notch and a tablet.
+- When a list moves, the pictures are cut at its edge. If the shapes that are turned come out of it, look at `ClipsDescendantsSupportsRotation` in *StarterGui*: it has to be *Default* or *Enabled*.
 
 ## Polishing
 
