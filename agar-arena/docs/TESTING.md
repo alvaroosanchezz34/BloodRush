@@ -12,7 +12,7 @@ To run only some spec files:
 lune run tests/run.luau game netcode
 ```
 
-The specs build the place with Rojo and run its real scripts on an emulated Roblox: one server and up to 30 clients in the same process, joined by a network with delay, jitter and loss, with data stores that can fail. They cover the rules, the packets, cheating attempts, prediction, wild cells, what is saved, what each screen says, where each shape is drawn and which sound is played.
+The specs build the place with Rojo and run its real scripts on an emulated Roblox: one server and up to 30 clients in the same process, joined by a network with delay, jitter and loss, with data stores that can fail. They cover the rules, the packets, cheating attempts, prediction, wild cells, what is saved, what each screen says, where each shape is drawn and which sound is played. They have also been run once with a copy of the stand-in that delivers events late, as `Workspace.SignalBehavior = Deferred` does, and all of them passed: the game does not depend on that setting.
 
 They cannot tell how the game looks, sounds, feels or performs. That needs Studio.
 

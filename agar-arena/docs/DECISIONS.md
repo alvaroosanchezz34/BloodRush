@@ -52,7 +52,7 @@ Each entry says what was decided, why, and what it costs.
 
 **22. Dangers of our own.** Crystals and whirlpools do more than hurt: a crystal is a shelter for small cells and can be pushed against somebody, and a whirlpool takes mass from giants and gives it back to everybody. Both exist to make life hard for whoever is winning. Their place depends only on the tick, so the client can predict them.
 
-**23. The king is visible to everybody.** The crown gives more experience for each second, and to compensate it appears on the minimap of all the players. It is a reason to reach the first place, a reason to leave it, and something to look for when one does not know where to go.
+**23. The king is visible to everybody.** The crown gives more experience for each second, and to compensate it appears on the minimap of all the players. It is a reason to reach the first place, a reason to leave it, and something to look for when one does not know where to go. On the cell it is worn on the upper edge and stops growing at 26 studs: bigger, it would hide those who run away from a huge king.
 
 **24. Wild cells.** An arena with three players is empty, and every new game has hours with three players. They use the same door as the players, an intent for each tick, and they see less than a person. They are never presented as people: they have names of microorganisms, always written in grey, and the help says what they are. Absorbing one gives half the experience.
 

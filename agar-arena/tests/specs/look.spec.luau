@@ -410,7 +410,7 @@ return function(test)
 			for _, part in drawn(list[1], "Crown") do
 				local x, z = seen(client, part)
 				check.that(math.abs(x - cellX) < radius * 0.8, "the crown is to one side")
-				check.between((cellZ - z) / radius, 0.95, 1.8, "height of the crown")
+				check.between((cellZ - z) / radius, 0.8, 1.5, "height of the crown")
 				check.that(part.CFrame.Position.Y > top, "the crown is under the cell")
 			end
 		end
@@ -419,6 +419,29 @@ return function(test)
 		engine:Run(2.5)
 		check.equal(#crowned(beto), 1)
 		check.equal(crowned(beto)[1], view(beto, "Player1"), "the crown has not changed hands")
+		checkQuiet(engine)
+	end)
+
+	test("the crown of a huge king does not hide who runs away from it", function()
+		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
+		play.join(engine, ana, beto)
+		play.put(server, ana, { 0, 40, 9000 })
+		play.put(server, beto, { 0, -70, 100 })
+		engine:Run(2.5)
+		local small = ana:Require("Shared/Simulation/CellMath").radius(100)
+		for _, client in { ana, beto } do
+			local king
+			for _, cell in world(client).Cells do
+				king = if cell.Contender.Name == "Player1" then cell else king
+			end
+			local crown = drawn(view(client, "Player1"), "Crown")
+			check.that(#crown > 0, "the king has no crown")
+			for _, part in crown do
+				local _, z, scale = seen(client, part)
+				local top = z - math.max(part.Size.Y, part.Size.Z) / 2 * scale
+				check.that(king.Z - king.Radius - top < 2 * small, "a small cell fits behind the crown")
+			end
+		end
 		checkQuiet(engine)
 	end)
 

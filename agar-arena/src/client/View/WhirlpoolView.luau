@@ -22,7 +22,7 @@ local LEVEL = ArenaBlueprint.LEVEL
 
 local WATERS = 4 -- circles of water around the eye
 local ARMS = 3
-local ARM_PIECES = 14
+local ARM_PIECES = 20
 local INNER, OUTER = 0.14, 0.94 -- where the arms begin and end, as fractions of the radius
 local TWIST = 1.15 -- radians that the current turns each time that the distance halves
 local TURN_SPEED = 0.55 -- radians per second

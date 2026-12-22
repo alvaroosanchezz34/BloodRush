@@ -38,8 +38,12 @@ local MASS_SECONDS = 0.2 -- between two changes of the number of a cell
 -- cells of almost the same size would swap places again and again.
 local ORDER_TOLERANCE = 0.01
 
+-- The crown is worn on the upper edge. It does not grow beyond a point: over a huge king it
+-- would hide the cells that are running away from it.
 local CROWN_WIDTH = 0.7 -- as a fraction of the diameter
+local MAX_CROWN_WIDTH = 26 -- studs
 local MIN_CROWN_PIXELS = 26
+local CROWN_RISE = 0.1 -- from the edge to its centre, as a fraction of its width
 
 -- What is common to all the cells drawn in one frame.
 export type Frame = {
@@ -308,8 +312,9 @@ function CellView._drawCrown(self: CellView, frame: Frame, height: number): numb
 		end
 	end
 	local radius = self.Radius
-	local width = math.max(2 * radius * CROWN_WIDTH, MIN_CROWN_PIXELS / canvas.PixelsPerStud)
-	local top = self._z - radius - width * 0.3
+	local width = math.min(2 * radius * CROWN_WIDTH, MAX_CROWN_WIDTH)
+	width = math.max(width, MIN_CROWN_PIXELS / canvas.PixelsPerStud)
+	local top = self._z - radius - width * CROWN_RISE
 	for index, piece in CrownBlueprint do
 		local shape = shapes[index]
 		local x, z = self._x + piece.X * width, top + piece.Z * width
