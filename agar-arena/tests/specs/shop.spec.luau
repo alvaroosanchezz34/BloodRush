@@ -144,6 +144,12 @@ return function(test)
 		engine:Run(4)
 		check.equal(toastOf(ana), "", "the message goes away")
 		checkQuiet(engine)
+
+		-- What has already been won opens without a single spark.
+		local other, there, beto = visit({ Sparks = 0, Stock = { SilverChest = 1 } })
+		press(other, beto, play.open(other, beto, "Chests").Content.ChestsPage.SilverChest.Open, 5)
+		check.equal(#select(2, rewardOf(beto)), 1)
+		check.equal(play.count(savedOf(there, beto).Owned), 1)
 	end)
 
 	test("what is repeated says how many sparks it gives back", function()
@@ -194,6 +200,26 @@ return function(test)
 			best = math.max(best, server:Require("Shared/Progress/Items").find(id).Rarity)
 		end
 		check.that(best >= 3, "the guarantee")
+		checkQuiet(engine)
+
+		-- With tickets nobody needs sparks.
+		local other, there, beto = visit({ Sparks = 0, Stock = { Ticket = 11 } })
+		page = play.open(other, beto, "Chests").Content
+		press(other, beto, page.GachaTab)
+		press(other, beto, page.GachaPage.Turns.Pull10, 8)
+		check.equal(#select(2, rewardOf(beto)), 10)
+		play.dismiss(other, beto)
+		press(other, beto, page.GachaPage.Turns.Pull1, 5)
+		check.equal(#select(2, rewardOf(beto)), 1)
+		check.equal(savedOf(there, beto).Stock.Ticket or 0, 0)
+	end)
+
+	test("what somebody already had is not news when they come back", function()
+		local engine, _, ana = visit({ Experience = 9000, Owned = { Neon = true, Mohawk = true }, KingSeconds = 5000 })
+		engine:Run(2)
+		check.equal(next(ana:Require("Client/Controllers/ProfileController").Fresh), nil, "marked as new")
+		check.equal(ana.Played.Level, nil, "levels that sound as if they were new")
+		check.that(not canvas(ana).Menu.Collection.Dot.Visible, "a dot on the collection")
 		checkQuiet(engine)
 	end)
 
@@ -562,6 +588,21 @@ return function(test)
 		checkQuiet(engine)
 	end)
 
+	test("a prize never covers the game: it waits until the life ends", function()
+		local engine, server, ana = visit({}, { Changes = PRODUCTS })
+		play.join(engine, ana)
+		engine:Run(1)
+		-- Roblox can take a while to say that something has been paid.
+		check.that(engine:Pay(ana, 1000149))
+		engine:Run(3)
+		check.that(savedOf(server, ana).Owned.Neon, "it is already theirs")
+		check.equal(rewardOf(ana), nil, "in the middle of the game")
+		play.world(ana):RequestArena(2)
+		engine:Run(4)
+		check.equal(rewardOf(ana), "THANK YOU!")
+		checkQuiet(engine)
+	end)
+
 	test("a purchase is never lost nor given twice, whatever fails", function()
 		local engine, server, ana = visit({}, { Changes = PRODUCTS })
 		-- It cannot be saved at first: Roblox has to be told that it is not finished.
@@ -589,6 +630,17 @@ return function(test)
 		engine:Run(2)
 		check.that(again.Granted, "it would be told for ever")
 		check.equal(rewardOf(ana), nil, "given twice")
+		-- The same with the pass, when another season has already begun: nobody has paid it.
+		engine:Pay(ana, 1000399, "receipt-2")
+		engine:Run(2)
+		check.that(savedOf(server, ana).Month.Premium, "the pass of this month")
+		local session = server:Require("Server/Services/PlayerService").Sessions[ana.ServerPlayer]
+		local profile = server:Require("Server/Services/ProgressService"):Of(session)
+		local later = engine.DATE + 40 * 86400
+		local given = server:Require("Server/Progress/Economy").deliver(profile, 1000399, "receipt-2", later)
+		check.equal(#given, 0)
+		local term = server:Require("Shared/Progress/Choices").term(profile:View(), "Month", later)
+		check.equal(term.Premium, false, "a season that nobody has paid")
 		play.warned(server, "saving 1")
 		checkQuiet(engine)
 	end)

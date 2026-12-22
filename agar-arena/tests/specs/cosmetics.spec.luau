@@ -242,6 +242,16 @@ return function(test)
 		play.stop(beto)
 		engine:Run(4)
 		check.equal(#drawn(trails), 0, "marks that stay")
+		-- And neither does somebody who hardly moves.
+		play.wear(server, ana, { Trail = 1 })
+		local before = play.colony(server, ana).Pieces[1].X
+		for _ = 1, 40 do
+			local cell = play.colony(server, ana).Pieces[1]
+			play.aim(ana, cell.X + cell.Radius * 0.35, cell.Z)
+			engine:Run(0.1)
+			check.equal(#drawn(trails), 0, "marks of somebody who hardly moves")
+		end
+		check.between(play.colony(server, ana).Pieces[1].X - before, 5, 15, "studs in four seconds")
 		checkQuiet(engine)
 	end)
 

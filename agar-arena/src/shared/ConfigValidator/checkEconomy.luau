@@ -160,7 +160,13 @@ local function checkPass(config: any, items: { [string]: any }, check: Check)
 	checkNumber(check, "Pass.Product", pass.Product, 0, 2 ^ 53, true)
 	check(#pass.Free == pass.Tiers, "Pass.Free needs something for each one of Pass.Tiers")
 	checkGoods(config, items, "Pass.Free", pass.Free, check)
+	check(pass.Seasons[1].Since == nil, "the first season of the pass has to be there from the start")
 	for index, season in pass.Seasons do
+		local month = tonumber(string.match(season.Since or "2027-01", "^%d%d%d%d%-(%d%d)$"))
+		check(
+			month ~= nil and month >= 1 and month <= 12,
+			`Since of the season {season.Id} is not a month like 2027-09`
+		)
 		check(#(config.Theme.Seasons[season.Id] or {}) == 2, `Theme.Seasons.{season.Id} needs two colours`)
 		for _, track in { "Free", "Premium" } do
 			for tier, id in season[track] do

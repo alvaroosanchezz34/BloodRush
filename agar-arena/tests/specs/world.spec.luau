@@ -624,6 +624,70 @@ return function(test)
 		check.that(broken >= rules.Crystals * 0.7, `only {broken} crystals are gone`)
 	end)
 
+	test("what is thrown or pushed while the border closes stays inside it", function()
+		local mode = play.modeOf(glass, "LastCell")
+		-- An arena that is half closed, without any crystal.
+		local function closedWorld(): (any, number)
+			local world = newWorld(glass, mode)
+			for index = 1, world.Crystals.COUNT do
+				world.Crystals:Break(index)
+				world._regrowTicks[index] = math.huge
+			end
+			world.Ground.CloseTick = 0
+			world.Tick = Config.Modes[mode].Round.Closing.Seconds * TICK_RATE / 2
+			return world, world.Ground:RadiusAt(world.Tick)
+		end
+		local function far(event: any): number
+			return math.sqrt(event.X ^ 2 + event.Z ^ 2)
+		end
+
+		local thrown = 0
+		for turn = 1, 6 do
+			local world, edge = closedWorld()
+			local angle = turn * math.pi / 3
+			local x, z = (edge - 60) * math.cos(angle), (edge - 60) * math.sin(angle)
+			world.Crystals:Place(1, x, z)
+			play.add(glass, world, 1, { x, z, 3000 })
+			world:Step()
+			for _, throw in take(world, "Throw") do
+				local limit = world.Ground:RadiusAt(world.Tick) - Config.Food.BorderMargin
+				check.that(far(throw) < limit + 0.05, "a pellet that lands outside")
+				thrown += 1
+			end
+		end
+		check.that(thrown > 60, `only {thrown} pellets`)
+
+		local world, edge = closedWorld()
+		world.Crystals:Place(1, edge - 60, 0)
+		local thrower = play.add(glass, world, 1, { edge - 100, 0, 100 })
+		local pushes = 0
+		for tick = 1, 60 do
+			thrower.Intent = { X = 2 * edge, Z = 0, Actions = if tick < 30 then Intent.THROW else 0 }
+			world:Step()
+			for _, push in take(world, "Push") do
+				local limit = world.Ground:RadiusAt(world.Tick) - CRYSTALS.Radius
+				check.that(far(push) < limit + 0.05, "a crystal that is pushed outside")
+				pushes += 1
+			end
+		end
+		check.that(pushes > 0, "nobody pushed the crystal")
+	end)
+
+	test("the shards of each arena wait as long as its mode says", function()
+		for mode, rules in Config.Modes do
+			local world = newWorld(glass, mode)
+			local x, z = world.Crystals:At(1, 0)
+			local colony = play.add(glass, world, 1, { x, z, 1200 })
+			world:Step()
+			check.that(#colony.Pieces > 1, `it is in one piece in {rules.Id}`)
+			for _, piece in colony.Pieces do
+				local wait = piece.MergeTick - world.Tick
+				local radius = colony.Pieces[1].Radius
+				check.equal(wait, CellMath.mergeTicks(radius, rules.Merge), `wait in {rules.Id}`)
+			end
+		end
+	end)
+
 	test("an arena that starts over is as if it was new", function()
 		local everything = Engine.new():Sandbox()
 		local open = everything:Require("Shared/Config")

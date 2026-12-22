@@ -156,11 +156,6 @@ function WorldController.IsMine(self: any, id: number): boolean
 	return self.Me ~= nil and CellId.owner(id) == self.Me.Owner
 end
 
--- True when neither can absorb the other: they are from the same player or the same team.
-function WorldController.AreAllies(_self: any, a: Contender, b: Contender): boolean
-	return a.Owner == b.Owner or (a.Team ~= 0 and a.Team == b.Team)
-end
-
 local function learn(contender: Contender)
 	local known = contenders[contender.Owner]
 	if known then
@@ -373,7 +368,10 @@ local function onEnter(news: { Arena: number, Contenders: { Contender } })
 		table.clear(known)
 	end
 	receivedParts, requestedAt = 0, nil
-	WorldController.Arena, WorldController.WantedArena = news.Arena, news.Arena
+	WorldController.Arena = news.Arena
+	if not WorldController.Joined then
+		WorldController.WantedArena = news.Arena
+	end
 	WorldController.Ground = Ground.new(news.Arena)
 	WorldController.Me, WorldController.Followed = nil, 0
 	WorldController.Waiting = false

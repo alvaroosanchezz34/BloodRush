@@ -142,8 +142,11 @@ end
 function play.drawn(container: any, name: string?): { any }
 	local parts = {}
 	for _, part in container:GetDescendants() do
-		if part:IsA("BasePart") and part.CFrame.Position.X < PARKED and (name == nil or part.Name == name) then
-			table.insert(parts, part)
+		if part:IsA("BasePart") and (name == nil or part.Name == name) then
+			-- Written like this, a part whose place is not a number counts as one that is seen.
+			if not (part.CFrame.Position.X >= PARKED) then
+				table.insert(parts, part)
+			end
 		end
 	end
 	return parts

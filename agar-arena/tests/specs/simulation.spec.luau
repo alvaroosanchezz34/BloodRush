@@ -471,6 +471,19 @@ return function(test)
 			check.that(reach(group.Pieces[1]) <= ground:RadiusAt(tick) + 1e-6, `outside at tick {tick}`)
 		end
 		check.near(reach(group.Pieces[1]), rules.Round.Closing.Radius, 1e-6, "where it ends")
+
+		-- What is thrown over it lands inside, also where the client draws it.
+		local halfway = math.round(rules.Round.Closing.Seconds * RATE / 2)
+		local edge = ground:RadiusAt(halfway)
+		local thrower, landed = body({ edge - 20, 0, 400 }), 0
+		Body.step(thrower, halfway, { X = 2 * edge, Z = 0, Actions = Intent.THROW }, ground, {
+			Joined = function() end,
+			Drained = function() end,
+			Thrown = function(_piece: any, _fromX: number, _fromZ: number, x: number, z: number)
+				landed = math.sqrt(x * x + z * z)
+			end,
+		})
+		check.near(landed, edge - Config.Food.BorderMargin, 1e-6, "where the mass lands")
 	end)
 
 	-- Sight

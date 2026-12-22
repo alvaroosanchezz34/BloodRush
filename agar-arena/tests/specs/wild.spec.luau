@@ -26,9 +26,10 @@ return function(test)
 		machine: any,
 		wild: { number },
 		other: { number }?,
-		character: { Caution: number?, Ambition: number?, Courage: number? }?
+		character: { Caution: number?, Ambition: number?, Courage: number? }?,
+		place: any?
 	): (any, any, any, (ticks: number) -> ())
-		local world = play.newWorld(machine, random)
+		local world = place or play.newWorld(machine, random)
 		for pellet = 1, machine:Require("Shared/Config").Food.Count do
 			world.Food:Place(pellet, -EDGE, pellet * 10)
 		end
@@ -64,17 +65,55 @@ return function(test)
 	end)
 
 	test("it does not go into the border to escape", function()
-		local _, wild, hunter, run = scene(calm, { EDGE, 0, 30 }, { EDGE - 55, 0, 200 })
-		-- Somebody who goes after it all the time, almost as fast.
-		for _ = 1, 240 do
-			local prey, piece = wild.Pieces[1], hunter.Pieces[1]
-			check.that(prey, "it was caught")
-			local gap = distance(prey, piece)
-			piece.X += (prey.X - piece.X) / gap * 0.9
-			piece.Z += (prey.Z - piece.Z) / gap * 0.9
-			run(1)
+		local function escape(world: any, edge: number, name: string)
+			local _, wild, hunter, run = scene(calm, { edge, 0, 30 }, { edge - 55, 0, 200 }, nil, world)
+			-- Somebody who goes after it all the time, almost as fast.
+			for _ = 1, 240 do
+				local prey, piece = wild.Pieces[1], hunter.Pieces[1]
+				check.that(prey, `it was caught in {name}`)
+				local gap = distance(prey, piece)
+				piece.X += (prey.X - piece.X) / gap * 0.9
+				piece.Z += (prey.Z - piece.Z) / gap * 0.9
+				run(1)
+			end
+			check.that(distance(wild.Pieces[1], { X = edge, Z = 0 }) > 60, `it stays in the same corner of {name}`)
 		end
-		check.that(distance(wild.Pieces[1], { X = EDGE, Z = 0 }) > 60, "it stays in the same corner")
+		escape(play.newWorld(calm, random), EDGE, "the usual arena")
+		-- Also when the border is no longer where it was.
+		local mode = play.modeOf(calm, "LastCell")
+		for turn = 1, 5 do
+			local closing = play.newWorld(calm, random, mode)
+			closing.Ground.CloseTick = 0
+			closing.Tick = math.round(Config.Modes[mode].Round.Closing.Seconds * TICK_RATE * (0.2 + 0.1 * turn))
+			escape(closing, closing.Ground:RadiusAt(closing.Tick) - 40, `an arena that closes, {turn}`)
+		end
+	end)
+
+	test("it neither fears nor hunts the members of its team", function()
+		-- 1 when it goes straight to the other one, -1 when it runs away from them.
+		local function react(team: number, x: number, z: number, mass: number): number
+			local world, wild, still, run = scene(calm, { 0, 0, 200 }, { x, z, mass })
+			wild.Team, still.Team = 1, team
+			world:Step()
+			run(10)
+			local piece, target = wild.Pieces[1], still.Pieces[1]
+			if target == nil then
+				return 1 -- it has already caught them
+			end
+			local dx, dz = target.X - piece.X, target.Z - piece.Z
+			return (piece.VX * dx + piece.VZ * dz) / math.sqrt((piece.VX ^ 2 + piece.VZ ^ 2) * (dx * dx + dz * dz))
+		end
+		local BIG, SMALL = 900, 40
+		check.that(react(2, 80, 0, BIG) < -0.9, "it does not run away from another team")
+		check.that(react(2, 50, 0, SMALL) > 0.9, "it does not hunt another team")
+		-- It wanders, and by chance it can go in the same direction.
+		local fled, hunted = 0, 0
+		for turn = 1, 12 do
+			local x, z = math.cos(turn), math.sin(turn)
+			fled += if react(1, 80 * x, 80 * z, BIG) < -0.97 then 1 else 0
+			hunted += if react(1, 50 * x, 50 * z, SMALL) > 0.97 then 1 else 0
+		end
+		check.that(fled <= 3 and hunted <= 3, `of 12, it has run away {fled} times and hunted {hunted}`)
 	end)
 
 	test("it hunts somebody smaller and absorbs them", function()

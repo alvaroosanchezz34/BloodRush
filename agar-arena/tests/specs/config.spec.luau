@@ -241,6 +241,18 @@ return function(test)
 		end)
 	end)
 
+	test("the month in which a season starts must be a month", function()
+		local function since(index: number, month: string): string
+			return problemsAfter(function(config)
+				config.Pass.Seasons[index].Since = month
+			end)
+		end
+		check.equal(since(3, "2027-09"), "")
+		check.that(since(3, "2027-13") ~= "", "the month 13")
+		check.that(since(3, "September") ~= "", "a name")
+		check.that(since(1, "2027-09") ~= "", "until then there would be none")
+	end)
+
 	test("the first mode must be always open", function()
 		check.that(
 			string.find(

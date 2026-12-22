@@ -78,9 +78,13 @@ return function(test)
 		check.that(world(beto).Contenders[me], "Beto does not know Ana")
 
 		-- A client can ask for it at any moment, even in the middle of a life.
-		local frenzy = play.modeOf(server, "Frenzy")
+		local frenzy, atFirst = play.modeOf(server, "Frenzy"), nil
+		world(beto).Entered:Connect(function()
+			atFirst = play.count(world(beto).Cells)
+		end)
 		world(beto):RequestArena(frenzy)
 		engine:Run(2)
+		check.equal(atFirst, 0, "cells of the other arena, at the first moment")
 		check.equal(world(beto).Arena, frenzy)
 		check.equal(world(beto).Ground.Rules.Radius, 340)
 		check.equal(play.count(world(beto).Contenders), 1, "who Beto knows")
@@ -92,6 +96,21 @@ return function(test)
 		check.equal(play.count(play.serverWorld(server).Colonies), 1, "colonies left behind")
 		check.equal(profileOf(beto).Lives, 1, "that life counts")
 		check.that(canvas(beto).Menu.Visible, "the menu")
+
+		-- Going where somebody already wears the crown is not news.
+		play.put(server, ana, { 0, 0, 600 })
+		engine:Run(2)
+		local crowned = 0
+		beto:Require("Client/Controllers/RankingController").KingChanged:Connect(function()
+			crowned += 1
+		end)
+		world(beto):RequestArena(1)
+		engine:Run(2)
+		check.equal(beto:Require("Client/Controllers/RankingController").Ranking.King, me)
+		check.equal(crowned, 0, "times that Beto has been told")
+		world(beto):RequestArena(frenzy)
+		engine:Run(2)
+		play.put(server, ana, { 0, 0, 100 })
 
 		-- In the same place of another arena, nobody meets anybody.
 		play.join(engine, beto)
@@ -130,9 +149,13 @@ return function(test)
 		end)
 		local order = { "Teams", "LastCell", "Frenzy", "Classic" }
 		for _, mode in order do
+			local before = simulation.Tick
 			choose(engine, mode, ana)
 			local index = play.modeOf(server, mode)
 			check.equal(awake(), tostring(index), `awake with Ana in {mode}`)
+			for _, colony in play.serverWorld(server, index).Colonies do
+				check.that(mode == "Classic" or colony.BornTick >= before, `older than its arena in {mode}`)
+			end
 			check.equal(play.serverWorld(server, index).Tick, simulation.Tick, `clock of {mode}`)
 			check.that(play.count(play.serverWorld(server, index).Colonies) > 10, `{mode} is empty`)
 		end
@@ -174,6 +197,29 @@ return function(test)
 		checkQuiet(engine)
 	end)
 
+	test("whoever is in a hurry ends where they wanted", function()
+		local engine, server, ana = start({}, { { Name = "Ana", Ping = 0.5 } })
+		play.dismiss(engine, ana)
+		-- PLAY just after the card: the server does not even know that she is going there.
+		ana:Click(canvas(ana).Menu.Frenzy)
+		ana:Click(canvas(ana).Menu.Play)
+		engine:Run(2)
+		check.equal(world(ana).Ground.Rules.Id, "Frenzy")
+		check.that(world(ana).Playing, "she has to press it again")
+
+		-- With so many changes in a row the server does not listen to all of them, and the last
+		-- one is what counts, also when the answer to another one arrives later.
+		for _, arena in { 1, 2, 3, 4, 1, 2, 1, 3, 2 } do
+			world(ana):RequestArena(arena)
+			engine:Run(0.1)
+			check.equal(world(ana).WantedArena, arena, "the card that is lit")
+		end
+		engine:Run(8)
+		check.equal(world(ana).Arena, 2)
+		check.equal(play.contender(server, ana).Arena, 2)
+		checkQuiet(engine)
+	end)
+
 	test("a modified client cannot go wherever it wants, nor all the time", function()
 		local engine, server, ana = start({}, { { Name = "Ana" } })
 		local remote = ana:Find("Shared/Remotes/ChooseMode")
@@ -183,6 +229,11 @@ return function(test)
 		remote:FireServer()
 		engine:Run(1)
 		check.equal(play.contender(server, ana).Arena, 1)
+		play.join(engine, ana)
+		local cells = play.colony(server, ana)
+		remote:FireServer(1)
+		engine:Run(0.5)
+		check.equal(play.colony(server, ana), cells, "she was already there")
 		-- None of those spends its turns, but going back and forth does.
 		local moves, seen = 0, 1
 		for index = 1, 40 do
@@ -305,6 +356,32 @@ return function(test)
 		check.that(not world(carla).Playing, "Carla did not ask for it")
 		check.near(play.mass(server, ana), 40, 6, "everything starts again")
 		check.equal(roundOf(carla).State, "Playing")
+		carla:Click(canvas(carla).Summary.PlayAgain)
+		engine:Run(1)
+		check.that(world(carla).Playing, "that she fell in the last one is forgotten")
+		checkQuiet(engine)
+	end)
+
+	test("when the time runs out the biggest one wins, and the arena waits as it was", function()
+		local engine, server, ana, beto = start({}, { { Name = "Ana" }, { Name = "Beto" } })
+		startLastCell(engine, ana, beto)
+		play.put(server, ana, { 0, 0, 100 })
+		play.put(server, beto, { 200, 0, 300 })
+		engine:Run(10)
+		check.equal(roundOf(ana).State, "Playing")
+		server:Require("Server/Services/RoundService"):Skip(play.arena(server, play.modeOf(server, "LastCell")))
+		engine:Run(1)
+		check.equal(roundOf(ana).State, "Over")
+		check.equal(roundOf(ana).Winner, play.contender(server, beto).Owner)
+		check.equal(profileOf(beto).Wins, 1)
+		check.equal(profileOf(ana).Wins, 0)
+		check.that(string.find(canvas(ana).Summary.Note.Text, "2", 1, true) ~= nil, canvas(ana).Summary.Note.Text)
+		-- The border was about to close: with nobody to play, it stays where it is.
+		engine:Run(35)
+		local arena = play.arena(server, play.modeOf(server, "LastCell"))
+		check.equal(roundOf(ana).State, "Gathering")
+		check.equal(arena.Ground:RadiusAt(arena.World.Tick), 420, "the border in the server")
+		check.equal(world(ana).Ground:RadiusAt(world(ana).DrawTick), 420, "the border of Ana")
 		checkQuiet(engine)
 	end)
 
@@ -337,6 +414,15 @@ return function(test)
 		startLastCell(engine, ana)
 		local wild = play.serverWorld(server, index)
 		check.that(play.count(wild.Colonies) > 15, "wild cells")
+		local left = 0
+		for owner in wild.Colonies do
+			if owner ~= play.contender(server, ana).Owner then
+				left += 1
+				if left > 6 then
+					wild:RemoveColony(owner)
+				end
+			end
+		end
 		-- Ana, the only player, falls. At first somebody else could still get in.
 		local owner = play.contender(server, ana).Owner
 		wild:RemoveColony(owner)
@@ -347,6 +433,7 @@ return function(test)
 		check.that(world(beto).Playing, "Beto was in time")
 		play.put(server, beto, { 0, 0, 3000 })
 		engine:Run(20)
+		check.that(play.count(wild.Colonies) <= 7, "wild cells that come back in the middle of the round")
 		check.equal(roundOf(beto).State, "Playing", "there is still a player")
 		wild:RemoveColony(play.contender(server, beto).Owner)
 		engine:Run(0.5)
@@ -453,6 +540,18 @@ return function(test)
 		checkQuiet(engine)
 	end)
 
+	test("a player goes where there are fewer players, and a wild cell where there are fewer cells", function()
+		local _, server = start({}, {})
+		local Roster = server:Require("Server/Services/RosterService")
+		local wild = { Roster:Add("a", 0, 2), Roster:Add("b", 0, 2), Roster:Add("c", 0, 2) }
+		check.equal(`{wild[1].Team} {wild[2].Team} {wild[3].Team}`, "1 2 3")
+		check.equal(Roster:Add("Ana", 1, 2).Team, 1)
+		Roster:Remove(wild[1])
+		check.equal(Roster:Add("Beto", 2, 2).Team, 2, "every team has a cell, but Ana is in the first one")
+		check.equal(Roster:Add("Carla", 3, 2).Team, 3)
+		check.equal(Roster:Add("d", 0, 2).Team, 1, "the team with a single cell")
+	end)
+
 	test("the members of a team wear its colour, go through each other and know where they are", function()
 		local engine, server, ana, beto, carla, dani = start({}, {
 			{ Name = "Ana" },
@@ -487,6 +586,15 @@ return function(test)
 		check.equal(play.tint(server, ana, dani), Theme.Teams[mine])
 		check.equal(play.tint(server, ana, ana), Theme.Teams[mine])
 		check.equal(play.tint(server, ana, beto), Theme.Teams[play.contender(server, beto).Team])
+		-- And that is what is drawn, whatever paint they had chosen.
+		local bodies = {}
+		for _, part in play.drawn(ana.Game:GetService("Workspace").Cells, "Body") do
+			bodies[tostring(part.Color)] = true
+		end
+		for _, team in { mine, play.contender(server, beto).Team } do
+			check.that(bodies[tostring(Theme.Teams[team])], `nobody is drawn with the colour of the team {team}`)
+		end
+		check.equal(play.count(bodies), 2, "colours of the cells in sight")
 
 		play.put(server, beto, { 4, 4, 50 })
 		engine:Run(0.6)
@@ -571,6 +679,13 @@ return function(test)
 		engine:Run(0.6)
 		check.equal(play.colony(server, beto), nil)
 		play.join(engine, beto)
+		table.clear(prizeOf)
+		server:Require("Server/Services/RoundService"):Skip(play.arena(server, 2))
+		engine:Run(1)
+		check.equal(roundOf(ana).State, "Over")
+		check.that(prizeOf[ana] ~= nil and prizeOf[beto] ~= nil, "they have played")
+		check.equal(prizeOf[carla], nil, "Carla has not played this one")
+		check.equal(prizeOf[dani], nil, "nor has Dani")
 		checkQuiet(engine)
 	end)
 end

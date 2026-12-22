@@ -11,6 +11,8 @@ local Choices = require(script.Parent.Parent.Progress.Choices)
 local Calendar = require(script.Parent.Calendar)
 
 local PASS = Config.Pass
+-- Where the count begins. Any month before the first player serves, but it cannot change.
+local FIRST_MONTH = 2026 * 12 + 9 -- October of 2026 (see Calendar)
 
 export type Track = string -- "Free" or "Premium"
 
@@ -18,9 +20,33 @@ local Pass = {
 	TRACKS = table.freeze({ "Free", "Premium" }),
 }
 
--- Position in Config.Pass.Seasons of the season of a month (see Calendar).
+local starts: { number } = {} -- the first month in which each season can be
+local latest: { number } = {} -- the last one in which each season has been, up to now
+local schedule: { number } = {} -- the season of each month, since FIRST_MONTH
+
+for index, season in PASS.Seasons do
+	local year, month = string.match(season.Since or "", "^(%d+)%-(%d+)$")
+	starts[index] = if year and month
+		then (tonumber(year) :: number) * 12 + (tonumber(month) :: number) - 1
+		else FIRST_MONTH
+	latest[index] = 0
+end
+
+-- Position in Config.Pass.Seasons of the season of a month (see Calendar): the one that has
+-- been away for the longest time, so a new one goes first. Each month depends only on the
+-- ones before it: adding a season does not change what has already been.
 function Pass.season(month: number): number
-	return month % #PASS.Seasons + 1
+	for current = FIRST_MONTH + #schedule, math.max(month, FIRST_MONTH) do
+		local chosen, oldest = 1, math.huge
+		for index, start in starts do
+			if start <= current and latest[index] < oldest then
+				chosen, oldest = index, latest[index]
+			end
+		end
+		latest[chosen] = current
+		table.insert(schedule, chosen)
+	end
+	return schedule[math.max(month - FIRST_MONTH, 0) + 1]
 end
 
 -- Points that are given now for some experience or for a mission: at the end of the season

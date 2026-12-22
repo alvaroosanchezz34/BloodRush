@@ -5,13 +5,16 @@
 	is completed. The free track gives sparks, chests and tickets; the premium one, only
 	cosmetics that are known from the start.
 
-	A season comes back when all the others have had their month. New ones go at the end.
+	A season comes back when all the others have had their month. A new one goes at the end
+	of the list and, once the game has players, with the month in which it starts, which has
+	to be one that has not begun: the season of a month must never change in the middle.
 ]]
 
 local Goods = require(script.Parent.Goods)
 
 export type Season = {
 	Id: string, -- of its texts and its colours (Theme.Seasons)
+	Since: string?, -- the first month in which it can be, like "2027-09"
 	Free: { [number]: string }, -- cosmetics of the free track, by tier
 	Premium: { [number]: string },
 }

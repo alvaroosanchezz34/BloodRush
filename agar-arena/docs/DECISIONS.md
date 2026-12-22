@@ -26,7 +26,7 @@ Each entry says what was decided, why, and what it costs.
 
 **11. Tests run the real scripts.** `tests/harness/Engine.luau` emulates the part of Roblox that the game uses: instances, remotes with delay, jitter and loss, data stores, frames and input. The specs start a server and several clients in one process. It must be extended when the game uses a new part of the API, and it does not replace a test in Studio.
 
-**12. Development keys go through the server.** L, K, R and X ask the server to change the mass, respawn or give experience, so what is seen is the real path. The remote is destroyed when the game does not run in Studio.
+**12. Development keys go through the server.** L, K, R, X, G, P and N ask the server to change the mass, appear again, give experience, sparks or a tier of the pass, or go on to the next part of the round, so what is seen is the real path. The remote is destroyed when the game does not run in Studio.
 
 ## Food
 
@@ -64,7 +64,7 @@ Each entry says what was decided, why, and what it costs.
 
 **27. The progress is added, never replaced.** Each save adds inside `UpdateAsync` what has changed since the last one. If two servers save the same player at the same time, or the data could not be read, nothing is lost and nothing has to be locked. The price is that two different choices of skin made at the same moment in two servers end with the last one.
 
-**28. Everything is earned by playing.** The sixteen skins need levels or feats, and none of them gives an advantage. There is nothing to buy. Selling skins would only need a new kind of requirement in `Config/Skins` and a service that checks the purchase.
+**28. Nothing gives an advantage.** In the first version everything was unlocked by playing and there was nothing to buy. Since 2.0 there are chests, a shop and a pass, but what they give is only how a cell looks. A skin fits inside its membrane, a hat is only on the biggest cell and leaves most of it in sight, a trail falls under the cells, half transparent, and a burst is gone in about a second. None of them hides a cell nor makes it look bigger or smaller.
 
 **29. Names are not written by anybody.** Players have the name of their Roblox account and wild cells one from a list, so there is no text to filter.
 
@@ -79,3 +79,47 @@ Each entry says what was decided, why, and what it costs.
 **33. Landscape only.** A phone held upright would show half of the arena to the sides, or everything half as big. Both are a disadvantage against the others.
 
 **34. No gamepad.** The game needs to point at a place at any distance, and the sticks do not do it well. If the game has to be on consoles one day, `InputController` is the only place that has to learn it.
+
+## Modes
+
+**35. An arena for each mode, all in the same server.** With a place for each mode, a game that begins would have its few players divided among four servers, and each change would be a loading screen. Here each server has the four arenas, each one with its own `ArenaWorld`, and changing is a matter of an instant. An arena with nobody in it sleeps: it is not simulated, and when somebody arrives it wakes up with its wild cells already there. The price is that a server with its players spread over the four works more than with all of them together; it was measured, and there is plenty of room ([figures](ARCHITECTURE.md#cost-of-the-server)).
+
+**36. A mode is a set of numbers.** `Ground` holds what an arena is like (size, speeds, pieces, dangers, teams and a border that can close), and both sides build it from the same line of `Config/Modes`. The code never asks which mode it is, only what its rules say. The place of a border that closes depends only on the tick, like the whirlpools, so the client predicts it.
+
+**37. Going to another arena ends the life, and it counts.** Taking the mass along would be an advantage and a way to escape. Losing it with nothing in exchange would make people afraid of trying the other modes.
+
+**38. Only the endless arena counts for the records.** In the others the mass depends on how long the round is and how fast the cells go. Records of different things cannot be compared.
+
+**39. The rounds wait for the players and not the other way round.** In the mode of the last cell, the arena is as new until somebody wants to play, and ten seconds later it begins with whoever is there and the wild cells that are missing. When no players are left it ends at once. Whoever falls knows their place and their prize in that moment and can go to another mode. In Teams one can get in at any time, and is paid for the time that they have played.
+
+**40. Teams are given, not chosen.** Each player goes where there are fewer players, and each wild cell where there are fewer cells. If they could be chosen, everybody would go with the ones who are winning. The price is that two friends can end up in different teams.
+
+**41. The colour of the team replaces the paint.** Knowing who can absorb you matters more than the colour that somebody has chosen. The pattern of the skin and the hat stay.
+
+## Economy
+
+**42. What is random is never sold.** Sparks, chests and tickets are only earned by playing. What can be paid with Robux says exactly what it contains: three packs and the premium track of the pass, which has no chests. A pack never turns into sparks either, not even when somebody already has what comes in it. Roblox has [rules for random items](https://create.roblox.com/docs/production/monetization/paid-random-items) that are bought with Robux, directly or through a currency, and some countries do not allow them; and many of the players of a game like this one are children. The price is giving up what makes most money in other games.
+
+**43. The odds are in sight and there is always something.** Each chest and the gachapon show their odds and never come out empty. While there is something new of a rarity nothing of it is repeated, and what is repeated gives back sparks. The gachapon remembers how long it has been without something good. There are no wheels, no reels and no *almost*: Roblox does not allow gambling, not even simulated, and this must not look like it.
+
+**44. What depends on the date is calculated, not sent.** The offers, the missions, the gifts and the season come from the number of the day, the week or the month (`Calendar`, `Dice`), in UTC. The client shows them and the server checks them with the same modules, all the servers agree, and nobody has to prepare anything. The price is that an update that changes the lists also changes the offers of that day.
+
+**45. The season of a month never changes.** `Pass.season` goes from month to month since the beginning, so a season that is added with its first month does not move the ones before. With a simple remainder, adding one would change the season in the middle of the month, with people who have already paid for it.
+
+**46. What has been completed in the pass is not lost.** What was not claimed is given on the first visit of the next month, and a season comes back when all the others have had their turn. The usual thing is to make players afraid of missing something. This game prefers them to come back because they want to.
+
+**47. The rules of the economy do not know Roblox.** In `Progress/Economy`, each function receives a profile, a date and, when it is needed, luck, and says what has been won or why it is not possible. `EconomyService` only listens, checks the format and answers. So a spec can try three months of the pass in a second.
+
+**48. A purchase is granted once, and only when it is saved.** `PurchaseService` waits for the progress of the player to be read, adds what they have bought together with the number of the receipt, saves it, and only then tells Roblox that it is finished. If something fails, Roblox asks again on the next visit; if it asks twice, the number is already there. The player sees what they have bought at once in any case.
+
+**49. Prices come from playing three months.** Three kinds of player were simulated for 90 days: one who plays 20 minutes four days a week, another one 35 minutes six days, and another one 75 minutes every day. With the final prices, they have from 13 to 43 cosmetics after a week, from 52 to 76 after a month and from 77 to 88 after three, and all of them can finish the free track of the pass each month. If something in `Config/Economy`, `Config/Shop` or `Config/Pass` changes much, it is worth simulating it again.
+
+**50. An old server keeps what it does not know.** During an update there are servers of both versions. `Profile` saves again the fields that it does not recognise and never lowers the version of the data, so a visit to an old server does not erase what the new one has given.
+
+**51. What costs a lot is pressed twice.** The button changes to *SURE?* for two and a half seconds. A window in the middle would do the same and be in the way of the ones who are sure.
+
+**52. Prizes wait.** What arrives while somebody plays is shown in the menu, when the life ends. Nothing covers the game.
+
+**53. The collection only draws what is in view.** Each picture is made of dozens of frames, and there are 173. `CollectionWindow` has the rows that fit in the window and uses them again while it moves.
+
+**54. Codes are only in the server.** Everything in `ReplicatedStorage` can be read by a modified client. For the same reason there is no list of codes anywhere in the interface.

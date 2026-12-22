@@ -12,6 +12,8 @@ local checkQuiet, start = play.quiet, play.start
 return function(test)
 	local sandbox = Engine.new():Sandbox()
 	local Config = sandbox:Require("Shared/Config")
+	local Choices = sandbox:Require("Shared/Progress/Choices")
+	local Items = sandbox:Require("Shared/Progress/Items")
 	local Levels = sandbox:Require("Shared/Progress/Levels")
 	local Profile = sandbox:Require("Server/Progress/Profile")
 	local Economy = sandbox:Require("Server/Progress/Economy")
@@ -214,8 +216,14 @@ return function(test)
 	test("of two periods only the last one counts, whoever is saved first", function()
 		for _, order in { { 1, 2 }, { 2, 1 } } do
 			local changes = {
-				{ Day = { Period = 50, Counts = { Pellets = 10, BestMass = 300 }, Done = { ["1"] = true } } },
-				{ Day = { Period = 51, Counts = { Pellets = 4, BestMass = 200 }, Bought = { ["2"] = true } } },
+				{
+					Day = { Period = 50, Counts = { Pellets = 10, BestMass = 300 }, Done = { ["1"] = true } },
+					Gift = { Day = 50, Step = 3 },
+				},
+				{
+					Day = { Period = 51, Counts = { Pellets = 4, BestMass = 200 }, Bought = { ["2"] = true } },
+					Gift = { Day = 51, Step = 4 },
+				},
 			}
 			local stored = Profile.read(nil)
 			for _, index in order do
@@ -225,6 +233,8 @@ return function(test)
 			check.equal(stored.Day.Counts.Pellets, 4)
 			check.equal(stored.Day.Done["1"], nil)
 			check.equal(stored.Day.Bought["2"], true)
+			check.equal(stored.Gift.Day, 51, "the gift of the day")
+			check.equal(stored.Gift.Step, 4)
 			-- And inside the same one, everything is added up except for the biggest mass.
 			stored = Profile.merge(stored, { Day = { Period = 51, Counts = { Pellets = 6, BestMass = 150 } } })
 			check.equal(stored.Day.Counts.Pellets, 10)
@@ -441,6 +451,22 @@ return function(test)
 		checkQuiet(engine)
 	end)
 
+	test("each feat gives its cosmetic as soon as it is done, and not before", function()
+		local kinds = {}
+		for _, item in Items.All do
+			local feat, value = item.Unlock.Kind, item.Unlock.Value
+			if Items.FEATS[feat] then
+				local before, after = Profile.new(), Profile.new()
+				before:Load({ Lives = 1, [feat] = value - 1 })
+				after:Load({ Lives = 1, [feat] = value })
+				check.equal(Choices.isValid(item.Kind, item.Id, before:View()), false, `{item.Id} too soon`)
+				check.equal(Choices.isValid(item.Kind, item.Id, after:View()), true, `{item.Id} is not given`)
+				kinds[feat] = true
+			end
+		end
+		check.equal(play.count(kinds), play.count(Items.FEATS), "feats that give something")
+	end)
+
 	test("a refused choice goes back to what the server says", function()
 		local engine, server, ana = start({ Pellets = 0 }, { {} })
 		local profiles = ana:Require("Client/Controllers/ProfileController")
@@ -458,6 +484,26 @@ return function(test)
 			profiles.Profile.Experience = 1e6
 			profiles.Profile.Owned.Royal = true
 		end
+		checkQuiet(engine)
+	end)
+
+	test("what is chosen is not undone by an answer that was already on its way", function()
+		local data = Engine.newData()
+		data.Stores[STORE] = { player_1 = { Lives = 1, LevelPaid = 1, Owned = { Royal = true } } }
+		local engine, server, ana = start({ Data = data, Pellets = 0 }, { { UserId = 1, Ping = 0.4 } })
+		local profiles = ana:Require("Client/Controllers/ProfileController")
+		local session = server:Require("Server/Services/PlayerService").Sessions[ana.ServerPlayer]
+		server:Require("Server/Services/ProgressService"):Refresh(session)
+		engine:Run(0.1)
+		profiles:Choose("Skin", "Royal")
+		local seen = {}
+		ana:OnFrame(function()
+			seen[profiles.Profile.Look.Skin] = true
+		end)
+		engine:Run(2)
+		check.equal(play.count(seen), 1, "the skin goes back and forth")
+		check.that(seen.Royal)
+		check.equal(play.contender(server, ana).Outfit.Skin, Items.find("Royal").Index)
 		checkQuiet(engine)
 	end)
 

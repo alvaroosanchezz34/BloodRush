@@ -221,7 +221,13 @@ return function(test)
 		end)
 		for turn = 1, 10 do
 			play.put(server, carla, { if turn % 2 == 0 then 400 else 60, -30, 100 })
-			engine:Run(0.4)
+			-- And of two that are almost equal, now one and now the other is a bit bigger.
+			for _ = 1, 2 do
+				for index, piece in play.colony(server, beto).Pieces do
+					piece.Mass += if (turn + index) % 2 == 0 then 0.6 else -0.6
+				end
+				engine:Run(0.2)
+			end
 		end
 		check.that(pairsSeen > 2000, "nothing was measured")
 		check.equal(swaps, 0, "swaps while nobody changes size")

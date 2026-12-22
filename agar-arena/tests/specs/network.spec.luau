@@ -169,7 +169,7 @@ return function(test)
 		checkQuiet(engine)
 	end)
 
-	test("a snapshot that arrives after a newer one is ignored", function()
+	test("a snapshot that arrives after a newer one, or that is about another arena, is ignored", function()
 		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
 		play.join(engine, ana, beto)
 		play.put(server, ana, { -40, 0, 20 })
@@ -188,8 +188,11 @@ return function(test)
 		local packets = SnapshotCodec.encode(1, state.Tick, 2, 0, { Body = old, ShieldTicks = 0 }, others)
 		engine:Run(2)
 		local result = play.measure(ana, {})
+		-- The same with one about another arena, whatever its tick: the player has just left it.
+		local elsewhere = SnapshotCodec.encode(2, state.Tick + 60, 2, 0, { Body = old, ShieldTicks = 0 }, others)
 		for _ = 1, 10 do
 			server:Find("Shared/Remotes/Snapshot"):FireClient(ana.ServerPlayer, packets[1])
+			server:Find("Shared/Remotes/Snapshot"):FireClient(ana.ServerPlayer, elsewhere[1])
 			engine:Run(0.1)
 		end
 		check.equal(world(ana).Prediction.Restarts, 0, "restarts")

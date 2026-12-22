@@ -1,6 +1,6 @@
 # Roadmap
 
-**Where it is now:** version 1.0.0. Phase 1 was validated by the owner in Roblox Studio on 2026-12-22. That same day the owner asked for all the remaining phases to be built in one go, to polish the finished game afterwards. Phases 2 to 7 are complete and pass every automatic check, and they are waiting for the owner to try them in Studio.
+**Where it is now:** version 2.0.0. The first version, phases 1 to 7, was tried by the owner, who liked it and on 2026-12-22 asked for more: modes, skins, chests and a gachapon, a shop with offers of the day, the week and the month, a battle pass, and whatever else was worth adding. That is version 2, which is complete, passes every automatic check and is waiting for the owner to try it in Studio.
 
 In the tables, *Automatic* means that a spec checks it, with the real scripts on an emulated Roblox. *Studio* is what only a person can tell; [TESTING.md](TESTING.md) has the steps.
 
@@ -83,12 +83,49 @@ Project structure, tools, central configuration, circular arena, top-down camera
 | 60 frames per second on a computer and on a mid-range phone | No | Yes |
 | Icon, thumbnails, descriptions and steps to publish | Made | [LAUNCH.md](LAUNCH.md) |
 
+## Version 2: more to play and more to collect
+
+**Modes**
+
+| Criterion | Automatic | Studio |
+|---|---|---|
+| Four arenas in the same server; changing takes one touch and nobody sees the ones of another arena | Yes | Fast enough? |
+| Teams are balanced, their members cannot absorb each other and the heaviest team wins | Yes | Is it clear who is who? |
+| In Last cell nobody comes back, the border closes for everybody at the same time and the last one wins | Yes | Tense at the end? |
+| Nobody waits for others: a round begins with whoever is there and wild cells | Yes | |
+| Frenzy is faster and lives are shorter | Measured, simulated matches | Fun? |
+| Four arenas at once do not cost the server too much | Measured outside Roblox | *MicroProfiler* |
+
+**Cosmetics**
+
+| Criterion | Automatic | Studio |
+|---|---|---|
+| 173, all different, in five rarities, and all of them can be obtained | Yes | Look |
+| None hides a cell or gives any advantage | Geometry | Look |
+| The collection shows them all, says how to get each one and moves smoothly on a phone | Yes, except how smooth it is | Old phone |
+
+**Economy**
+
+| Criterion | Automatic | Studio |
+|---|---|---|
+| Only the server gives and takes; nothing can be had without paying it, nor twice | Yes | |
+| Chests and gachapon follow the odds that they show, and always give something | Yes, tens of thousands of each | Exciting? |
+| Offers of the day, the week and the month, the same everywhere, and always cheaper | Yes | |
+| The pass has a season each month, twenty tiers, and nothing of what was completed is lost | Yes | |
+| Missions, daily gift, codes, friends and weekend | Yes | |
+| There is something new from the first day, and still after two months | Measured, three months simulated | Pace |
+| A purchase with Robux is never lost nor granted twice | Yes, emulated | A real one, in the published game |
+
 ## Ideas for later
 
 None of them is needed to launch. They are here so that they are not forgotten.
 
-- Teams, or a mode with a time limit.
-- An arena that shrinks at the end of a round.
-- Daily missions and seasons with their own ranking.
-- Skins for sale, without any advantage.
+- Parties: friends who go together to the same team and the same arena.
+- A mode with two giants that everybody else has to wear down together.
+- Rankings of the week and of the season, with a cosmetic for the first ones.
+- Clubs with their own colours, and a goal of the week for all their members.
+- Emotes: a drawing that shows over the cell for a moment.
+- Watching a friend who is playing, or the end of a round after falling.
+- Events of a few days with their own arena (a night with fog, crystals everywhere).
+- Exchanging repeated cosmetics between players: it needs a lot of care with cheating, and the rules of Roblox about it.
 - Controls for a gamepad, to be on consoles.

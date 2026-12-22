@@ -148,15 +148,21 @@ return function(test)
 		local before = world.Food:Find(0, 0, RADIUS, {})
 		ground.CloseTick = 0
 		addCell(calm, world, 1, 0, 0, 3000)
-		local last = ground.Rules.Round.Closing.Seconds * Config.Net.TickRate
+		local intent = world.Colonies[1].Intent
+		local last, bites = ground.Rules.Round.Closing.Seconds * Config.Net.TickRate, 0
 		for tick = 1, last + 30 do
+			-- It eats all the time, so that there is always food that has to appear elsewhere.
+			local far = 0.7 * ground:RadiusAt(tick)
+			intent.X, intent.Z = far * math.cos(tick / 90), far * math.sin(tick / 90)
 			world:Step(tick)
 			for _, bite in take(world, "Bite") do
 				local distance = math.sqrt(bite.X ^ 2 + bite.Z ^ 2)
 				check.that(distance < ground:RadiusAt(tick), "food outside of the border")
 				other:Place(bite.Pellet, bite.X, bite.Z)
+				bites += 1
 			end
 		end
+		check.that(bites > 50, `only {bites} bites`)
 		local left = world.Food:Find(0, 0, RADIUS, {})
 		check.that(left < 0.25 * before, `{left} pellets of {before} are left`)
 		check.equal(world.Food:Find(0, 0, ground:RadiusAt(last), {}), left, "pellets inside")

@@ -89,7 +89,7 @@ return function(test)
 				`the week of {date[1]} starts on Monday`
 			)
 			check.equal(Calendar.period("Week", MIDNIGHTS[date[3]] - 1), Calendar.period("Week", now) - 1)
-			check.equal(Calendar.endOf("Day", now), (now // DAY + 1) * DAY)
+			check.equal(Calendar.endOf("Day", now), (math.floor(now / DAY) + 1) * DAY)
 		end
 	end)
 
@@ -384,6 +384,29 @@ return function(test)
 		check.equal(Pass.points(100, finish - PASS.FinalDays * DAY - 1), 100)
 	end)
 
+	test("a season that is added later does not change the months that have already been", function()
+		local january = 2027 * 12
+		local function year(since: string): { number }
+			local changes = { { "Pass", 'Id = "Candy",', `Id = "Candy",\n\t\tSince = "{since}",` } }
+			local rules = Engine.new({ Changes = changes }):Sandbox():Require("Shared/Economy/Pass")
+			local seasons = {}
+			-- The answer is the same whichever month is asked for first.
+			for month = 12, 1, -1 do
+				seasons[month] = rules.season(january + month - 1)
+			end
+			return seasons
+		end
+		local without, with = year("2050-01"), year("2027-06")
+		for month = 1, 5 do
+			check.equal(with[month], without[month], `month {month}`)
+		end
+		check.equal(with[6], 3, "the month in which it starts")
+		for month = 7, 12 do
+			check.that(with[month] ~= with[month - 1] and with[month] ~= with[month - 2], "they do not take turns")
+		end
+		check.equal(Pass.season(0), 1, "somebody who has never played in any month")
+	end)
+
 	-- Rules
 
 	test("somebody new gets the welcome once", function()
@@ -480,6 +503,14 @@ return function(test)
 			end
 		end
 		check.that(#outcome.Missions >= 4, `{#outcome.Missions} missions with a perfect life`)
+		local points, sparks = 0, 0
+		for _, done in outcome.Missions do
+			local mission = Missions.at(done.Period, Calendar.period(done.Period, NOW))[done.Index]
+			points += mission.Points
+			sparks += mission.Sparks
+		end
+		check.near(outcome.Points, Pass.points(outcome.Earned, NOW) + points, 1e-6, "points of the missions")
+		check.near(outcome.Sparks, outcome.Earned * ECONOMY.SparksPerExperience + sparks, 1, "sparks of the missions")
 		for _ = 1, 12 do
 			Economy.finishLife(profile, life(all, 3), NOW)
 		end
@@ -510,7 +541,11 @@ return function(test)
 		local won = Economy.settle(profile, NOW)
 		check.equal(won[1].Kind, "Sparks")
 		check.equal(won[1].Count, (level - 1) * ECONOMY.LevelUp.Count, "sparks of the levels")
-		check.equal(profile:View().Stock.SilverChest, level // ECONOMY.BigLevelUp.Every, "chests of the levels")
+		check.equal(
+			profile:View().Stock.SilverChest,
+			math.floor(level / ECONOMY.BigLevelUp.Every),
+			"chests of the levels"
+		)
 		check.equal(#Economy.settle(profile, NOW), 0, "twice")
 		check.equal(profile:View().Look.Skin, "Galaxy")
 		check.equal(profile:View().Look.Paint, Config.Paints[5].Id)
@@ -549,6 +584,7 @@ return function(test)
 		local profile, random = player(ten, { Stock = { Ticket = 9 } }), dice(4)
 		check.equal(#Economy.pull(profile, 10, NOW, random), 10)
 		check.equal(profile:View().Stock.Ticket, 9, "tickets")
+		check.that(profile:View().Sparks < price, "ten turns at the price of fewer")
 		for _ = 1, 9 do
 			check.equal(#Economy.pull(profile, 1, NOW, random), 1)
 		end
@@ -565,6 +601,7 @@ return function(test)
 		for _ = 1, 7 do
 			Economy.pull(profile, 1, NOW, random)
 		end
+		check.that(profile:View().Luck[2] > 0, "after seven turns it is as if there were none")
 		local again = Profile.new()
 		again:Load(Profile.merge(Profile.read(nil), profile:BeginSave()))
 		for index in SHOP.Gacha.Guarantees do
@@ -719,6 +756,11 @@ return function(test)
 		check.equal(select(2, Economy.redeem(profile, name, NOW)), "Owned")
 		check.equal(select(2, Economy.redeem(profile, "NOTHING", NOW)), "Unknown")
 		check.equal(select(2, Economy.redeem(profile, "", NOW)), "Unknown")
+		-- One that ends on a date.
+		Codes.OLD = { Goods = code.Goods, Until = NOW }
+		check.equal(select(2, Economy.redeem(profile, "OLD", NOW + 1)), "Unknown", "it was over")
+		check.equal(#Economy.redeem(profile, "OLD", NOW), #code.Goods, "at the last moment")
+		Codes.OLD = nil
 	end)
 
 	test("sparks never go below zero nor over the most", function()
