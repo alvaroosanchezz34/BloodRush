@@ -577,6 +577,7 @@ return function(test)
 		play.put(server, ana, { 0, 0, 900 })
 		play.put(server, dani, { 4, 0, 50 })
 		play.put(server, beto, { 100, 100, 50 })
+		play.put(server, carla, { -400, 0, 50 }) -- out of sight
 		engine:Run(1.5)
 		check.that(play.mass(server, dani) > 45, "absorbed by a friend")
 		local ranking = ana:Require("Client/Controllers/RankingController").Ranking
