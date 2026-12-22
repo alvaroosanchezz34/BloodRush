@@ -59,6 +59,7 @@ In **Configurations > Places**, the start place:
 | `assets/art/thumbnail-1.png` (1920 x 1080) | **Thumbnails** | The title |
 | `assets/art/thumbnail-2.png` | **Thumbnails** | A whirlpool, crystals and a divided cell |
 | `assets/art/thumbnail-3.png` | **Thumbnails** | Skins and hats |
+| `assets/art/thumbnail-4.png` | **Thumbnails** | The four modes |
 
 They have no text except the title, so they serve for every language. The `.svg` files are the same pictures, to edit them in Figma, Inkscape or Illustrator. When you have good screenshots of the real game, add one or two: up to ten are allowed.
 
