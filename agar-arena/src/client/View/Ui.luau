@@ -12,6 +12,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
 local create = require(script.Parent.create)
+local say = require(script.Parent.say)
 
 local COLORS = Config.Theme.Ui
 local FONTS = Config.Theme.Fonts
@@ -41,9 +42,9 @@ function Ui.pill(): any
 	return create("UICorner", { CornerRadius = UDim.new(1, 0) })
 end
 
-function Ui.gradient(): any
+function Ui.gradient(from: Color3?, to: Color3?): any
 	return create("UIGradient", {
-		Color = ColorSequence.new(COLORS.AccentStart, COLORS.AccentEnd),
+		Color = ColorSequence.new(from or COLORS.AccentStart, to or COLORS.AccentEnd),
 		Rotation = 15,
 	})
 end
@@ -96,7 +97,12 @@ end
 
 -- A thin dark line around the letters, for texts that are directly over the arena.
 function Ui.textShadow(): any
-	return create("UIStroke", { Color = Config.Theme.Arena.Void, Thickness = 1.5, Transparency = 0.5 })
+	return create("UIStroke", { Color = COLORS.Shade, Thickness = 1.5, Transparency = 0.5 })
+end
+
+-- A thicker one, for the figures that are over a picture.
+function Ui.strongShadow(): any
+	return create("UIStroke", { Color = COLORS.Shade, Thickness = 2.5, Transparency = 0.15 })
 end
 
 -- Grows under the cursor and shrinks while pressed.
@@ -176,6 +182,19 @@ function Ui.bar(properties: Properties): (Frame, (fraction: number, seconds: num
 		end
 end
 
+-- A small mark on the corner of a button: there is something new behind it.
+function Ui.dot(properties: Properties): Frame
+	local dot = Ui.circle({
+		Name = "Dot",
+		Position = UDim2.new(1, -7, 0, 7),
+		Size = UDim2.fromOffset(13, 13),
+		BackgroundColor3 = COLORS.Danger,
+		ZIndex = 20,
+	}, { create("UIStroke", { Color = COLORS.Shade, Thickness = 2 }) })
+	set(dot, properties)
+	return dot
+end
+
 -- Makes something appear by growing a little until its final scale. `scale` is a UIScale
 -- that is inside of it.
 function Ui.pop(scale: UIScale, final: number?)
@@ -188,6 +207,23 @@ end
 function Ui.duration(seconds: number): string
 	local whole = math.floor(seconds)
 	return string.format("%d:%02d", math.floor(whole / 60), whole % 60)
+end
+
+-- What is left until something changes, from days to seconds: "3 d 4 h", "4:05:12".
+function Ui.countdown(seconds: number): string
+	local whole = math.max(math.ceil(seconds), 0)
+	local hours = math.floor(whole / 3600)
+	if hours >= 24 then
+		return string.format("%d d %d h", math.floor(hours / 24), hours % 24)
+	end
+	return string.format("%d:%02d:%02d", hours, math.floor(whole / 60) % 60, whole % 60)
+end
+
+-- 12345: "12,345", or with the mark that each language uses.
+function Ui.number(value: number): string
+	local digits = tostring(math.round(value))
+	local text = string.gsub(string.reverse(digits), "(%d%d%d)", "%1 ")
+	return (string.gsub(string.reverse(string.gsub(text, " $", "") :: string), " ", say("Thousands")))
 end
 
 return Ui

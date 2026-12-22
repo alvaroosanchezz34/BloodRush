@@ -19,6 +19,10 @@ return function(test)
 	local SnapshotCodec = sandbox:Require("Shared/Net/SnapshotCodec")
 
 	local RADIUS = Config.Arena.Radius
+	local MAX_PIECES = 0 -- in any mode
+	for _, mode in Config.Modes do
+		MAX_PIECES = math.max(MAX_PIECES, mode.MaxPieces)
+	end
 	local PLACE_ERROR = RADIUS / 32767 / 2 + 1e-9 -- of a place that travels as two integers
 
 	local function randomPlace(margin: number?): (number, number)
@@ -43,7 +47,7 @@ return function(test)
 				check.that(CellId.of(owner, slot) < 65536, "the id does not fit in 16 bits")
 			end
 		end
-		check.that(CellId.SLOTS > Config.Cell.Split.MaxPieces, "there are not enough slots")
+		check.that(CellId.SLOTS > MAX_PIECES, "there are not enough slots")
 	end)
 
 	test("a place is rounded the same way everywhere", function()
@@ -165,9 +169,10 @@ return function(test)
 		body.ThrowTick = tick + 3
 		local others = randomOthers(5)
 		others[6] = { Id = 65535, X = 0, Z = 0, Radius = CellMath.radius(Config.Cell.MaxMass), Shielded = true }
-		local packets = SnapshotCodec.encode(tick, 4, 17, { Body = body, ShieldTicks = 33 }, others)
+		local packets = SnapshotCodec.encode(3, tick, 4, 17, { Body = body, ShieldTicks = 33 }, others)
 		check.equal(#packets, 1)
 		local snapshot = SnapshotCodec.decode(packets[1])
+		check.equal(snapshot.Arena, 3)
 		check.equal(snapshot.Tick, tick)
 		check.equal(snapshot.InputLead, 4)
 		check.equal(snapshot.Followed, 17)
@@ -202,7 +207,7 @@ return function(test)
 		body.Pieces[1].MergeTick, body.Pieces[2].MergeTick = 10, 1e6
 		body.ThrowTick = 10
 		local own =
-			SnapshotCodec.decode(SnapshotCodec.encode(1000, nil, 0, { Body = body, ShieldTicks = 0 }, {})[1]).Own
+			SnapshotCodec.decode(SnapshotCodec.encode(1, 1000, nil, 0, { Body = body, ShieldTicks = 0 }, {})[1]).Own
 		check.equal(own.Body.Pieces[1].MergeTick, 1000)
 		check.equal(own.Body.Pieces[2].MergeTick, 1000 + 65535)
 		check.equal(own.Body.ThrowTick, 1000)
@@ -210,7 +215,7 @@ return function(test)
 
 	test("a snapshot tells late inputs from no inputs at all", function()
 		local function leadThrough(lead: number?): number?
-			return SnapshotCodec.decode(SnapshotCodec.encode(1, lead, 0, nil, {})[1]).InputLead
+			return SnapshotCodec.decode(SnapshotCodec.encode(1, 1, lead, 0, nil, {})[1]).InputLead
 		end
 		for _, lead in { -127, -3, 0, 5, 127 } do
 			check.equal(leadThrough(lead), lead)
@@ -220,16 +225,17 @@ return function(test)
 	end)
 
 	test("a crowded screen travels in several packets that fit", function()
-		local body = randomBody(table.create(Config.Cell.Split.MaxPieces, 90), 50)
-		for _, count in { 0, 85, 86, 87, 88, 200, 400 } do
+		local body = randomBody(table.create(MAX_PIECES, 90), 50)
+		for _, count in { 0, 70, 75, 76, 77, 85, 86, 87, 88, 200, 400 } do
 			local others = randomOthers(count)
-			local packets = SnapshotCodec.encode(50, 2, 1, { Body = body, ShieldTicks = 0 }, others)
+			local packets = SnapshotCodec.encode(2, 50, 2, 1, { Body = body, ShieldTicks = 0 }, others)
 			local seen, ids = 0, {}
 			for part, packet in packets do
 				check.that(buffer.len(packet) <= Config.Net.MaxPacketBytes, `{buffer.len(packet)} bytes`)
 				local snapshot = SnapshotCodec.decode(packet)
 				check.equal(snapshot.Part, part)
 				check.equal(snapshot.Parts, #packets)
+				check.equal(snapshot.Arena, 2)
 				check.equal(snapshot.Own ~= nil, part == 1, "own cells")
 				for _, cell in snapshot.Others do
 					check.equal(ids[cell.Id], nil, "a cell that travels twice")
@@ -288,7 +294,16 @@ return function(test)
 	-- Ranking and arena
 
 	test("the ranking arrives as it was", function()
-		local ranking = { Place = 12, Total = 30, King = 9, KingX = 120.5, KingZ = -333, Top = {} :: { any } }
+		local ranking = {
+			Place = 12,
+			Total = 30,
+			King = 9,
+			KingX = 120.5,
+			KingZ = -333,
+			Teams = { 700.4, 0, 1234567 },
+			Allies = { { X = 1, Z = -2 }, { X = -RADIUS, Z = RADIUS } },
+			Top = {} :: { any },
+		}
 		for index = 1, Config.Contest.Ranking.Places do
 			ranking.Top[index] = { Owner = index * 100, Mass = 100000 / index }
 		end
@@ -298,14 +313,28 @@ return function(test)
 		check.equal(decoded.King, 9)
 		check.near(decoded.KingX, 120.5, PLACE_ERROR)
 		check.near(decoded.KingZ, -333, PLACE_ERROR)
+		check.equal(table.concat(decoded.Teams, " "), "700 0 1234567")
+		check.equal(#decoded.Allies, 2)
+		for index, ally in decoded.Allies do
+			check.near(ally.X, ranking.Allies[index].X, PLACE_ERROR)
+			check.near(ally.Z, ranking.Allies[index].Z, PLACE_ERROR)
+		end
 		check.equal(#decoded.Top, #ranking.Top)
 		for index, entry in decoded.Top do
 			check.equal(entry.Owner, ranking.Top[index].Owner)
 			check.near(entry.Mass, ranking.Top[index].Mass, 0.5)
 		end
-		local empty =
-			RankingCodec.decode(RankingCodec.encode({ Place = 0, Total = 0, King = 0, KingX = 0, KingZ = 0, Top = {} }))
-		check.equal(#empty.Top, 0)
+		local empty = RankingCodec.decode(RankingCodec.encode({
+			Place = 0,
+			Total = 0,
+			King = 0,
+			KingX = 0,
+			KingZ = 0,
+			Teams = {},
+			Allies = {},
+			Top = {},
+		}))
+		check.equal(#empty.Teams + #empty.Allies + #empty.Top, 0)
 	end)
 
 	test("whoever arrives receives the food and the crystals", function()

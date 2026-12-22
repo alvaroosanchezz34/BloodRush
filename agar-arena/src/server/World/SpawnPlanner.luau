@@ -13,10 +13,10 @@ local Config = require(Shared.Config)
 local Position = require(Shared.Net.Position)
 local Crystals = require(Shared.Simulation.Crystals)
 local FoodField = require(Shared.Simulation.FoodField)
+local Ground = require(Shared.Simulation.Ground)
 local Sight = require(Shared.Simulation.Sight)
 local Whirlpools = require(Shared.Simulation.Whirlpools)
 
-local ARENA_RADIUS = Config.Arena.Radius
 local SPAWN = Config.Cell.Spawn
 local FOOD = Config.Food
 local CRYSTALS = Config.Hazards.Crystals
@@ -28,6 +28,7 @@ local CRYSTAL_DISTANCE = 10
 local CRYSTAL_CLEAR_DISTANCE = 20
 
 export type Surroundings = {
+	Ground: Ground.Ground,
 	Tick: number,
 	Cells: { Sight.Circle },
 	Crystals: Crystals.Crystals,
@@ -79,8 +80,8 @@ function SpawnPlanner.clearance(around: Surroundings, x: number, z: number, radi
 	for _, cell in around.Cells do
 		clearance = math.min(clearance, gap(x, z, cell.X, cell.Z, cell.Radius + radius))
 	end
-	for index = 1, Whirlpools.COUNT do
-		local whirlpoolX, whirlpoolZ = Whirlpools.place(index, around.Tick)
+	for index = 1, Whirlpools.count(around.Ground) do
+		local whirlpoolX, whirlpoolZ = Whirlpools.place(around.Ground, index, around.Tick)
 		clearance = math.min(clearance, gap(x, z, whirlpoolX, whirlpoolZ, WHIRLPOOL_RADIUS + radius))
 	end
 	return clearance
@@ -97,6 +98,11 @@ local function crystalGap(crystals: Crystals.Crystals, x: number, z: number, exc
 	return closest
 end
 
+-- How far from the centre something can be, `margin` studs away from the border.
+local function limitOf(around: Surroundings, margin: number): number
+	return math.max(around.Ground:RadiusAt(around.Tick) - margin, 0)
+end
+
 -- Place for a new cell of this radius.
 function SpawnPlanner.forCell(around: Surroundings, radius: number, random: () -> number): (number, number)
 	local wanted = SPAWN.ClearDistance
@@ -104,7 +110,7 @@ function SpawnPlanner.forCell(around: Surroundings, radius: number, random: () -
 		local toCrystal = crystalGap(around.Crystals, x, z) - CRYSTALS.Radius - radius - CRYSTAL_DISTANCE
 		return math.min(SpawnPlanner.clearance(around, x, z, radius), wanted + toCrystal)
 	end
-	return choose(ARENA_RADIUS - SPAWN.BorderMargin - radius, wanted, random, clearance)
+	return choose(limitOf(around, SPAWN.BorderMargin + radius), wanted, random, clearance)
 end
 
 -- Place for a crystal, far from the others.
@@ -114,14 +120,15 @@ function SpawnPlanner.forCrystal(around: Surroundings, index: number, random: ()
 		local toOthers = SpawnPlanner.clearance(around, x, z, CRYSTALS.Radius) - CRYSTAL_CLEAR_DISTANCE
 		return math.min(crystalGap(around.Crystals, x, z, index), wanted + toOthers)
 	end
-	return Position.quantize(choose(ARENA_RADIUS - CRYSTALS.BorderMargin, wanted, random, clearance))
+	return Position.quantize(choose(limitOf(around, CRYSTALS.BorderMargin), wanted, random, clearance))
 end
 
--- Place for a pellet, not too close to the others: they would look like one.
-function SpawnPlanner.forPellet(food: FoodField.FoodField, random: () -> number): (number, number)
+-- Place for a pellet in an arena of this radius, not too close to the others: they would
+-- look like one.
+function SpawnPlanner.forPellet(food: FoodField.FoodField, radius: number, random: () -> number): (number, number)
 	local x, z = 0, 0
 	for _ = 1, FOOD.Attempts do
-		x, z = Position.quantize(randomPoint(ARENA_RADIUS - FOOD.BorderMargin, random))
+		x, z = Position.quantize(randomPoint(math.max(radius - FOOD.BorderMargin, 0), random))
 		if food:Find(x, z, FOOD.MinGap, nearby) == 0 then
 			break
 		end

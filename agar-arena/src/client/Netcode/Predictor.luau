@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Body = require(Shared.Simulation.Body)
+local Ground = require(Shared.Simulation.Ground)
 local Intent = require(Shared.Simulation.Intent)
 
 local SIZE = 128 -- ticks remembered, more than four seconds
@@ -32,13 +33,14 @@ Predictor.__index = Predictor
 export type Predictor = typeof(setmetatable(
 	{} :: {
 		Tick: number, -- newest simulated tick
+		Ground: Ground.Ground, -- the arena where the cells are
 		_entries: { Entry },
 		_observer: Body.Observer, -- told about each tick, but only the first time
 	},
 	Predictor
 ))
 
-function Predictor.new(observer: Body.Observer): Predictor
+function Predictor.new(ground: Ground.Ground, observer: Body.Observer): Predictor
 	local entries = table.create(SIZE) :: { Entry }
 	for index = 1, SIZE do
 		entries[index] = {
@@ -48,7 +50,7 @@ function Predictor.new(observer: Body.Observer): Predictor
 			Intent = { X = 0, Z = 0, Actions = 0 },
 		}
 	end
-	return setmetatable({ Tick = 0, _entries = entries, _observer = observer }, Predictor)
+	return setmetatable({ Tick = 0, Ground = ground, _entries = entries, _observer = observer }, Predictor)
 end
 
 function Predictor._entry(self: Predictor, tick: number): Entry
@@ -93,7 +95,7 @@ function Predictor._advance(self: Predictor, intent: Intent.Intent, observer: Bo
 	Body.copy(before, entry.Body)
 	-- Set first, because the observer can ask for it.
 	self.Tick, entry.StateTick = tick, tick
-	Body.step(entry.Body, tick, intent, observer)
+	Body.step(entry.Body, tick, intent, self.Ground, observer)
 end
 
 -- Simulates the next tick with a new intent.

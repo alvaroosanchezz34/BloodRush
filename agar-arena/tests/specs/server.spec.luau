@@ -12,6 +12,7 @@ return function(test)
 	local Config = sandbox:Require("Shared/Config")
 	local CellMath = sandbox:Require("Shared/Simulation/CellMath")
 	local Crystals = sandbox:Require("Shared/Simulation/Crystals")
+	local Ground = sandbox:Require("Shared/Simulation/Ground")
 	local Intent = sandbox:Require("Shared/Simulation/Intent")
 	local Whirlpools = sandbox:Require("Shared/Simulation/Whirlpools")
 	local RateLimiter = sandbox:Require("Shared/Util/RateLimiter")
@@ -113,30 +114,54 @@ return function(test)
 
 	-- SpawnPlanner
 
-	local function surroundings(cells: { any }?, tick: number?): any
-		return { Tick = tick or 0, Cells = cells or {}, Crystals = Crystals.new() }
+	local function surroundings(cells: { any }?, mode: number?): any
+		return { Tick = 0, Ground = Ground.new(mode or 1), Cells = cells or {}, Crystals = Crystals.new() }
 	end
 
-	test("players appear inside the arena, away from the border, from others and from dangers", function()
-		local around = surroundings()
-		for index = 1, Crystals.COUNT do
-			around.Crystals:Place(index, SpawnPlanner.forCrystal(around, index, random))
-		end
-		for index = 1, Config.Game.MaxPlayers do
-			around.Tick += 211
-			local x, z = SpawnPlanner.forCell(around, START_RADIUS, random)
-			local gap = Config.Arena.Radius - math.sqrt(x * x + z * z) - START_RADIUS
-			check.that(gap >= Config.Cell.Spawn.BorderMargin - 1e-9, `{gap} studs from the border`)
-			check.that(
-				SpawnPlanner.clearance(around, x, z, START_RADIUS) >= Config.Cell.Spawn.ClearDistance,
-				`cell {index} is too close to another or to a whirlpool`
-			)
-			for crystal = 1, Crystals.COUNT do
-				local crystalX, crystalZ = around.Crystals:At(crystal, around.Tick)
-				local distance = math.sqrt((crystalX - x) ^ 2 + (crystalZ - z) ^ 2)
-				check.that(distance > Config.Hazards.Crystals.Radius + START_RADIUS, "under a crystal")
+	test("players appear inside each arena, away from the border, from others and from dangers", function()
+		for mode, rules in Config.Modes do
+			local around = surroundings(nil, mode)
+			for index = 1, rules.Crystals do
+				around.Crystals:Place(index, SpawnPlanner.forCrystal(around, index, random))
 			end
-			table.insert(around.Cells, { X = x, Z = z, Radius = START_RADIUS })
+			local radius = CellMath.radius(rules.StartMass)
+			-- In the small arenas there is not room for everybody to be so far from the others.
+			local wanted = Config.Cell.Spawn.ClearDistance * (rules.Radius / Config.Arena.Radius) ^ 2
+			for index = 1, Config.Game.MaxPlayers do
+				around.Tick += 211
+				local x, z = SpawnPlanner.forCell(around, radius, random)
+				local gap = rules.Radius - math.sqrt(x * x + z * z) - radius
+				check.that(gap >= Config.Cell.Spawn.BorderMargin - 1e-9, `{gap} studs from the border of {rules.Id}`)
+				local clearance = SpawnPlanner.clearance(around, x, z, radius)
+				check.that(clearance >= wanted, `cell {index} of {rules.Id} is {clearance} studs away from another`)
+				for crystal = 1, rules.Crystals do
+					local crystalX, crystalZ = around.Crystals:At(crystal, around.Tick)
+					local distance = math.sqrt((crystalX - x) ^ 2 + (crystalZ - z) ^ 2)
+					check.that(distance > Config.Hazards.Crystals.Radius + radius, `under a crystal of {rules.Id}`)
+				end
+				table.insert(around.Cells, { X = x, Z = z, Radius = radius })
+			end
+		end
+	end)
+
+	test("in an arena that has closed everything appears inside of what is left", function()
+		for mode, rules in Config.Modes do
+			local closing = rules.Round and rules.Round.Closing
+			if closing == nil then
+				continue
+			end
+			local around = surroundings(nil, mode)
+			around.Ground.CloseTick = 0
+			around.Tick = closing.Seconds * Config.Net.TickRate + 100
+			local food = sandbox:Require("Shared/Simulation/FoodField").new()
+			for _ = 1, 200 do
+				local x, z = SpawnPlanner.forCell(around, START_RADIUS, random)
+				check.that(math.sqrt(x * x + z * z) + START_RADIUS <= closing.Radius, "a cell outside")
+				x, z = SpawnPlanner.forCrystal(around, 1, random)
+				check.that(math.sqrt(x * x + z * z) <= closing.Radius, "a crystal outside")
+				x, z = SpawnPlanner.forPellet(food, closing.Radius, random)
+				check.that(math.sqrt(x * x + z * z) <= closing.Radius, "food outside")
+			end
 		end
 	end)
 
@@ -144,7 +169,7 @@ return function(test)
 		local around = surroundings({ { X = 0, Z = 0, Radius = 10 } })
 		check.near(SpawnPlanner.clearance(around, 20, 0, 4), 6, 1e-9, "next to a cell")
 		check.near(SpawnPlanner.clearance(around, 12, 0, 4), -2, 1e-9, "over a cell")
-		local x, z = Whirlpools.place(2, 0)
+		local x, z = Whirlpools.place(around.Ground, 2, 0)
 		check.near(
 			SpawnPlanner.clearance(around, x, z, 4),
 			-Config.Hazards.Whirlpools.Radius - 4,
@@ -156,7 +181,12 @@ return function(test)
 	test("appearing places are spread evenly over the arena", function()
 		local open = Engine.new({ Hazards = false }):Sandbox()
 		local planner = open:Require("Server/World/SpawnPlanner")
-		local empty = { Tick = 0, Cells = {}, Crystals = open:Require("Shared/Simulation/Crystals").new() }
+		local empty = {
+			Tick = 0,
+			Ground = open:Require("Shared/Simulation/Ground").new(1),
+			Cells = {},
+			Crystals = open:Require("Shared/Simulation/Crystals").new(),
+		}
 		local limit = Config.Arena.Radius - Config.Cell.Spawn.BorderMargin - START_RADIUS
 		local inner = 0
 		for _ = 1, 4000 do

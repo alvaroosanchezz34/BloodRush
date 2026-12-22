@@ -8,12 +8,16 @@
 
 local InputCodec = require(script.Parent.Net.InputCodec)
 local SnapshotCodec = require(script.Parent.Net.SnapshotCodec)
-local CellId = require(script.Parent.Simulation.CellId)
+
+local checkCosmetics = require(script.checkCosmetics)
+local checkEconomy = require(script.checkEconomy)
+local checkModes = require(script.checkModes)
+local checkNumber = require(script.checkNumber)
 
 local MAX_PART_SIZE = 2048 -- Roblox limit per axis, in studs
 
 type Rule = { Path: string, Min: number, Max: number, Integer: boolean? }
-type Check = (condition: boolean, message: string) -> ()
+type Check = checkNumber.Check
 
 local RULES: { Rule } = {
 	{ Path = "Game.MaxPlayers", Min = 1, Max = 200, Integer = true },
@@ -44,7 +48,6 @@ local RULES: { Rule } = {
 	{ Path = "Cell.Spawn.ShieldSeconds", Min = 0, Max = 30 },
 	{ Path = "Cell.Absorb.MassRatio", Min = 1.01, Max = 10 },
 	{ Path = "Cell.Absorb.Cover", Min = 0, Max = 0.9 },
-	{ Path = "Cell.Split.MaxPieces", Min = 1, Max = CellId.SLOTS - 4, Integer = true },
 	{ Path = "Cell.Split.MinMass", Min = 2, Max = 1e6 },
 	{ Path = "Cell.Split.LaunchDistance", Min = 0, Max = 500 },
 	{ Path = "Cell.Split.LaunchPerRadius", Min = 0, Max = 20 },
@@ -95,7 +98,10 @@ local RULES: { Rule } = {
 	{ Path = "Contest.Levels.Step", Min = 0, Max = 1e6 },
 	{ Path = "Contest.Levels.Max", Min = 1, Max = 1000, Integer = true },
 
-	{ Path = "Bots.Total", Min = 0, Max = 200, Integer = true },
+	{ Path = "Bots.Wears.Skin", Min = 0, Max = 1 },
+	{ Path = "Bots.Wears.Hat", Min = 0, Max = 1 },
+	{ Path = "Bots.Wears.Trail", Min = 0, Max = 1 },
+	{ Path = "Bots.BestRarity", Min = 1, Max = 10, Integer = true },
 	{ Path = "Bots.ThinkTicks", Min = 1, Max = 60, Integer = true },
 	{ Path = "Bots.Sight", Min = 0.1, Max = 2 },
 	{ Path = "Bots.CarelessSeconds", Min = 1, Max = 1e5 },
@@ -145,6 +151,7 @@ local RULES: { Rule } = {
 	{ Path = "Quality.Automatic.FastSeconds", Min = 0.1, Max = 600 },
 
 	{ Path = "Progress.AutosaveSeconds", Min = 30, Max = 3600 },
+	{ Path = "Progress.SoonSeconds", Min = 6, Max = 120 },
 	{ Path = "Progress.Attempts", Min = 1, Max = 10, Integer = true },
 	{ Path = "Progress.RetrySeconds", Min = 0.1, Max = 30 },
 	{ Path = "Progress.Records.Places", Min = 1, Max = 100, Integer = true },
@@ -214,10 +221,6 @@ end
 
 local function checkNet(config: any, check: Check)
 	local net = config.Net
-	check(
-		SnapshotCodec.size(config.Cell.Split.MaxPieces, 1) <= net.MaxPacketBytes,
-		"Cell.Split.MaxPieces does not fit in one snapshot packet (Net.MaxPacketBytes)"
-	)
 	check(net.InterpolationDelay >= net.SnapshotInterval, "Net.InterpolationDelay must cover Net.SnapshotInterval")
 	check(net.TargetInputLead < net.MaxInputLead, "Net.TargetInputLead must be below Net.MaxInputLead")
 	check(net.TargetInputLead < net.ResyncTicks, "Net.TargetInputLead must be below Net.ResyncTicks")
@@ -255,38 +258,12 @@ local function checkContest(config: any, check: Check)
 	for name, worth in config.Contest.Experience do
 		check(worth >= 0, `Contest.Experience.{name} must not be negative`)
 	end
-	check(bots.Total <= config.Game.MaxPlayers, "Bots.Total must not exceed Game.MaxPlayers")
 	check(#bots.Names > 0, "Bots.Names must not be empty")
 	for _, name in { "RespawnSeconds", "StartMass", "Courage", "Caution", "Ambition" } do
 		check(bots[name].Min >= 0 and bots[name].Min <= bots[name].Max, `Bots.{name}.Min must be from 0 to Max`)
 	end
 	check(bots.Ambition.Min > 0, "Bots.Ambition.Min must be greater than 0")
-	check(bots.StartMass.Min >= config.Cell.StartMass, "Bots.StartMass.Min must not be below Cell.StartMass")
-end
-
-local UNLOCKS = { Level = true, Absorbed = true, BestMass = true, KingSeconds = true }
-
-local function checkSkins(config: any, check: Check)
-	local known = {}
-	for index, skin in config.Skins do
-		check(known[skin.Id] == nil, `Config.Skins has two skins called {skin.Id}`)
-		known[skin.Id] = true
-		check(UNLOCKS[skin.Unlock.Kind], `the skin {skin.Id} is unlocked by something unknown: {skin.Unlock.Kind}`)
-		for _, shape in skin.Shapes do
-			local reach = if shape.Round then shape.Width / 2 else math.sqrt(shape.Width ^ 2 + shape.Length ^ 2) / 2
-			check(
-				math.sqrt(shape.X ^ 2 + shape.Z ^ 2) + reach <= 1,
-				`a shape of the skin {skin.Id} comes out of the cell`
-			)
-			check(shape.Layer == 1 or shape.Layer == 2, `the shapes of the skin {skin.Id} must be in layer 1 or 2`)
-		end
-		if index == 1 then
-			check(
-				skin.Unlock.Kind == "Level" and skin.Unlock.Value <= 1,
-				"the first skin must be available for everybody"
-			)
-		end
-	end
+	check(bots.StartMass.Min >= 1, "Bots.StartMass.Min must not be below 1: they would be smaller than a new player")
 end
 
 local function checkSettings(config: any, check: Check)
@@ -308,18 +285,52 @@ local function checkSettings(config: any, check: Check)
 	end
 end
 
-local function checkText(config: any, check: Check)
-	local needed = {}
+-- The texts whose name depends on something else of the configuration.
+local function neededTexts(config: any): { [string]: boolean }
+	local needed: { [string]: boolean } = {}
 	for key in config.Text.en do
 		needed[key] = true
 	end
-	for _, skin in config.Skins do
-		needed["Skin" .. skin.Id] = true
-		needed["Unlock" .. skin.Unlock.Kind] = true
+	for _, mode in config.Modes do
+		needed["Mode" .. mode.Id] = true
+		needed["Mode" .. mode.Id .. "Text"] = true
+		for team = 1, mode.Teams do
+			needed["Team" .. team] = true
+		end
 	end
 	for _, setting in config.Settings do
 		needed["Setting" .. setting.Name] = true
 	end
+	for _, rarity in config.Rarities do
+		needed["Rarity" .. rarity.Id] = true
+	end
+	for _, list in { config.Skins, config.Paints, config.Hats, config.Trails, config.Bursts } do
+		for _, item in list do
+			needed["Item" .. item.Id] = true
+			needed["Unlock" .. item.Unlock.Kind] = true
+		end
+	end
+	for _, list in { config.Shop.Chests, config.Shop.Packs } do
+		for _, product in list do
+			needed[product.Id] = true
+		end
+	end
+	for _, collection in config.Shop.Gacha.Collections do
+		needed["Collection" .. collection] = true
+	end
+	for _, season in config.Pass.Seasons do
+		needed["Season" .. season.Id] = true
+	end
+	for _, group in config.Missions do
+		for _, kind in group.Kinds do
+			needed["Mission" .. kind.Stat] = true
+		end
+	end
+	return needed
+end
+
+local function checkText(config: any, check: Check)
+	local needed = neededTexts(config)
 	for language, strings in config.Text do
 		for key in needed do
 			check(type(strings[key]) == "string", `Text.{language}.{key} is missing`)
@@ -337,12 +348,7 @@ function ConfigValidator.validate(config: any): { string }
 	end
 
 	for _, rule in RULES do
-		local value = lookup(config, rule.Path)
-		local valid = type(value) == "number" and value >= rule.Min and value <= rule.Max
-		check(valid, `{rule.Path} must be a number from {rule.Min} to {rule.Max} (got {tostring(value)})`)
-		if valid and rule.Integer then
-			check(value % 1 == 0, `{rule.Path} must be a whole number (got {value})`)
-		end
+		checkNumber(check, rule.Path, lookup(config, rule.Path), rule.Min, rule.Max, rule.Integer)
 	end
 	if #errors == 0 then
 		-- Relations between values that already passed their own range check.
@@ -352,11 +358,10 @@ function ConfigValidator.validate(config: any): { string }
 		checkNet(config, check)
 		checkView(config, check)
 		checkContest(config, check)
+		checkModes(config, check)
+		checkCosmetics(config, check)
+		checkEconomy(config, check)
 	end
-
-	local colors = config.Theme.Cells
-	check(#colors >= 2 and #colors <= 255, "Theme.Cells must hold between 2 and 255 colours")
-	checkSkins(config, check)
 	checkSettings(config, check)
 	checkText(config, check)
 	return errors

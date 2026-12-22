@@ -2,8 +2,10 @@
 --[[
 	MenuController
 	What is on screen while the player is not in the arena: the start screen, its windows
-	and, after a life, its summary. It only asks the server for a new cell; the screen
-	changes when the server says that it is there.
+	and, after a life or a round, its summary. It only asks the server for a new cell; the
+	screen changes when the server says that it is there.
+
+	Other controllers can add windows (see Add). They are not built until they are opened.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,26 +13,50 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Goods = require(Shared.Config.Goods)
+local Calendar = require(Shared.Economy.Calendar)
+local Missions = require(Shared.Economy.Missions)
+local Choices = require(Shared.Progress.Choices)
+local Items = require(Shared.Progress.Items)
 local Levels = require(Shared.Progress.Levels)
 
 local onWorldEvent = require(script.Parent.Parent.Netcode.onWorldEvent)
-local Fader = require(script.Parent.Parent.View.Fader)
 local HelpWindow = require(script.Parent.Parent.View.HelpWindow)
 local MenuView = require(script.Parent.Parent.View.MenuView)
 local RecordsWindow = require(script.Parent.Parent.View.RecordsWindow)
 local SettingsWindow = require(script.Parent.Parent.View.SettingsWindow)
-local SkinsWindow = require(script.Parent.Parent.View.SkinsWindow)
 local SummaryView = require(script.Parent.Parent.View.SummaryView)
+local Ui = require(script.Parent.Parent.View.Ui)
 local WindowView = require(script.Parent.Parent.View.WindowView)
+local describeBonus = require(script.Parent.Parent.View.describeBonus)
+local describeMission = require(script.Parent.Parent.View.describeMission)
 local say = require(script.Parent.Parent.View.say)
 local ProfileController = require(script.Parent.ProfileController)
+local RewardController = require(script.Parent.RewardController)
+local RoundController = require(script.Parent.RoundController)
 local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
 
--- See LifeService in the server.
-type LifeOver = { By: number, Life: Levels.Life, Earned: number, Record: boolean }
+export type Page = {
+	Window: WindowView.WindowView,
+	Show: () -> (), -- draws what there is now
+	Fit: ((screen: Vector2) -> ())?, -- instead of the one of its window
+}
 
-local FADE_SECONDS = 0.3
+-- See LifeService and Economy in the server.
+type LifeOver = {
+	By: number,
+	Life: Levels.Life,
+	Outcome: {
+		Earned: number,
+		Sparks: number,
+		Points: number,
+		Record: boolean,
+		Missions: { { Period: Calendar.Period, Index: number } },
+		Won: { ProfileController.Won },
+	},
+}
+
 -- When the cells disappear, the summary is about to arrive: the menu waits for it.
 local SUMMARY_SECONDS = 1.5
 -- Keys do nothing until a screen has been visible for this long: the player could still be
@@ -40,22 +66,20 @@ local PLAY_KEYS = { Enum.KeyCode.Return, Enum.KeyCode.KeypadEnter, Enum.KeyCode.
 
 local menu: MenuView.MenuView
 local summary: SummaryView.SummaryView
-local skins: SkinsWindow.SkinsWindow
-local records: RecordsWindow.RecordsWindow
-local settings: SettingsWindow.SettingsWindow
-local windows: { [string]: WindowView.WindowView } = {}
-local menuFader: Fader.Fader
-local summaryFader: Fader.Fader
+local builders: { [string]: () -> Page } = {}
+local pages: { [string]: Page } = {} -- the windows that have been opened at some moment
+local dots: { [string]: boolean } = {}
 
 local lifeOver: LifeOver? = nil -- the last life, until the player leaves its summary
-local newSkins: { number } = {} -- unlocked since the last life began
+local unlocked: { Items.Item } = {} -- by playing, since the last life began
 local opened: string? = nil -- window
+local screen: string? = nil -- "Menu", "Summary" or nothing
 
 local MenuController = {
 	Priority = 54,
 	_waiting = 0, -- seconds that the menu keeps waiting for the summary
 	_shown = 0, -- seconds that the current screen has been visible
-	_watched = -1,
+	_second = 0, -- until what depends on the time is written again
 }
 
 local function nameOf(owner: number): string?
@@ -63,128 +87,312 @@ local function nameOf(owner: number): string?
 	return if contender then contender.Name else nil
 end
 
--- Decides which screen is visible.
+-- The paint of the player, for the pictures (position in Config.Paints).
+function MenuController.Paint(_self: any): number
+	local me = WorldController.Me
+	return if me then me.Outfit.Paint else 1
+end
+
+-- What the round of the chosen arena is doing, for whoever is not in it.
+local function statusOf(): string
+	local round = RoundController.Round
+	if round == nil then
+		return ""
+	end
+	local seconds = RoundController:SecondsLeft()
+	local time = if seconds then Ui.duration(math.ceil(seconds)) else nil
+	if round.State == "Gathering" then
+		return if time then say("StartsIn", { time = time }) else ""
+	elseif round.State == "Over" then
+		return say("NextRound", { time = time or "" })
+	end
+	return say(if WorldController.Waiting then "NextRoundAtMost" else "RoundEnds", { time = time or "" })
+end
+
+local function noticeOf(): string
+	local profile = ProfileController.Profile
+	if ProfileController.Arrived and not profile.Saved then
+		return say("NotSaved")
+	end
+	return describeBonus(profile, ProfileController:Now())
+end
+
+local function showMenu()
+	local profile = ProfileController.Profile
+	local level, experience, needed = Levels.of(profile.Experience)
+	local watched = nameOf(WorldController.Followed)
+	menu.Show({
+		Level = level,
+		Experience = math.floor(experience),
+		Needed = needed,
+		Sparks = profile.Sparks,
+		Tickets = profile.Stock.Ticket or 0,
+		Arena = math.max(WorldController.WantedArena, 1),
+		Crowds = WorldController.Crowds,
+		Waiting = WorldController.Waiting,
+		Status = statusOf(),
+		Notice = noticeOf(),
+		Watching = if watched then say("Watching", { name = watched }) else "",
+		Outfit = Choices.outfit(profile.Look, MenuController:Paint()),
+		Dots = dots,
+	})
+end
+
+local function titleOf(over: LifeOver): (string, boolean)
+	local round, killer = over.Life.Round, nameOf(over.By)
+	local hasTeams = Config.Modes[over.Life.Mode].Teams > 0
+	if round and round.Place == 1 then
+		return say(if hasTeams then "TeamWon" else "YouWon"), true
+	elseif round and hasTeams then
+		return say("TeamPlace", { place = round.Place }), false
+	elseif killer then
+		return say("AbsorbedBy", { name = killer }), false
+	end
+	return say("LifeOver"), false
+end
+
+local function showSummary(over: LifeOver)
+	local outcome, round = over.Outcome, over.Life.Round
+	local experience = ProfileController.Profile.Experience
+	local title, isVictory = titleOf(over)
+	local notes: { string } = {}
+	if round and round.Place > 1 and Config.Modes[over.Life.Mode].Teams == 0 then
+		table.insert(notes, say("RoundPlace", { place = round.Place }))
+	end
+	if outcome.Record then
+		table.insert(notes, say("NewRecord"))
+	end
+	local level = Levels.of(experience)
+	if level > Levels.of(experience - outcome.Earned) then
+		table.insert(notes, say("LevelUp", { level = level }))
+	end
+	if #unlocked == 1 then
+		table.insert(notes, say("NewItem", { name = say("Item" .. unlocked[1].Id) }))
+	elseif #unlocked > 1 then
+		table.insert(notes, say("NewItems", { count = #unlocked }))
+	end
+	local missions: { string } = {}
+	for _, done in outcome.Missions do
+		local period = Calendar.period(done.Period, ProfileController:Now())
+		local mission = Missions.at(done.Period, period)[done.Index]
+		table.insert(missions, say("MissionDone", { mission = describeMission(mission), sparks = mission.Sparks }))
+	end
+	local prizes: { Goods.Good } = {}
+	for _, won in outcome.Won do
+		table.insert(prizes, { Kind = won.Kind, Count = won.Count, Item = won.Item })
+	end
+	summary.Show({
+		Title = title,
+		IsVictory = isVictory,
+		Notes = notes,
+		Life = over.Life,
+		Earned = outcome.Earned,
+		Sparks = outcome.Sparks,
+		Points = outcome.Points,
+		Experience = experience,
+		Missions = missions,
+		Prizes = prizes,
+	})
+end
+
+-- Decides what is visible.
 local function refresh()
 	local outside = WorldController.Joined and not WorldController.Playing
-	local showsSummary = outside and lifeOver ~= nil
-	local showsMenu = outside and lifeOver == nil and MenuController._waiting <= 0
-	if (showsSummary and not summaryFader.Visible) or (showsMenu and not menuFader.Visible) then
-		MenuController._shown = 0
+	local wanted: string? = nil
+	if outside and lifeOver then
+		wanted = "Summary"
+	elseif outside and MenuController._waiting <= 0 then
+		wanted = "Menu"
 	end
-	if showsSummary and not summaryFader.Visible and lifeOver then
-		summary.Show({
-			Killer = nameOf(lifeOver.By),
-			Life = lifeOver.Life,
-			Earned = lifeOver.Earned,
-			Record = lifeOver.Record,
-			Experience = ProfileController.Profile.Experience,
-			Skins = newSkins,
-		})
-	end
-	if not showsMenu then
+	if wanted ~= "Menu" then
 		opened = nil
 	end
-	for name, window in windows do
+	if wanted ~= screen then
+		screen = wanted
+		MenuController._shown = 0
+		summary.Frame.Visible = wanted == "Summary"
+		if wanted == "Summary" and lifeOver then
+			showSummary(lifeOver)
+		elseif wanted == "Menu" then
+			menu.Open()
+		end
+		ScreenController:SetDimmed(wanted ~= nil)
+	end
+	menu.Frame.Visible = wanted == "Menu" and opened == nil
+	for name, page in pages do
 		if name ~= opened then
-			window.Frame.Visible = false
-		elseif not window.Frame.Visible then
-			window.Open()
+			page.Window.Frame.Visible = false
+		elseif not page.Window.Frame.Visible then
+			page.Show()
+			page.Window.Open()
 		end
 	end
-	summaryFader:Set(showsSummary, FADE_SECONDS)
-	menuFader:Set(showsMenu and opened == nil, FADE_SECONDS)
-	ScreenController:SetDimmed(showsSummary or showsMenu)
+	if wanted == "Menu" then
+		showMenu()
+	end
 end
 
 local function onStateChanged()
 	if WorldController.Playing then
 		lifeOver = nil
 		MenuController._waiting = 0
-		table.clear(newSkins)
-	elseif WorldController.Life > 0 and lifeOver == nil then
+		table.clear(unlocked)
+	elseif WorldController.Waiting then
+		lifeOver = nil -- they want to play again; the menu tells when it will be
+		MenuController._waiting = 0
+	elseif WorldController.Life > 0 and lifeOver == nil and screen == nil then
 		MenuController._waiting = SUMMARY_SECONDS
 	end
 	refresh()
 end
 
-local function showProfile()
-	local profile = ProfileController.Profile
-	menu.SetLevel(Levels.of(profile.Experience))
-	menu.Notice.Text = if ProfileController.Arrived and not profile.Saved then say("NotSaved") else ""
-	settings.Show(profile.Settings)
-	records.Show(profile, ProfileController.Records)
-	local me = WorldController.Me
-	skins.Show(profile, Config.Theme.Cells[if me then me.ColorIndex else 1])
+-- Something of what is shown has changed.
+local function redraw()
+	if screen == "Menu" then
+		showMenu()
+		if opened then
+			pages[opened].Show()
+		end
+	end
 end
 
-local function open(name: string?)
+local function fitPage(page: Page)
+	if page.Fit then
+		page.Fit(ScreenController.Size)
+	else
+		page.Window.Fit(ScreenController.Size)
+	end
+end
+
+local function fit()
+	menu.Fit(ScreenController.Size)
+	summary.Fit(ScreenController.Size)
+	for _, page in pages do
+		fitPage(page)
+	end
+end
+
+-- Opens a window, or closes the one that is open.
+function MenuController.Open(_self: any, name: string?)
+	if name and pages[name] == nil then
+		local page = builders[name]()
+		pages[name] = page
+		page.Window.Close.Activated:Connect(function()
+			MenuController:Open(nil)
+		end)
+		fitPage(page)
+	end
 	opened = name
 	refresh()
+end
+
+-- Adds the window that is opened with the button of that name.
+function MenuController.Add(_self: any, name: string, build: () -> Page)
+	builders[name] = build
+	menu.Tabs[name].Activated:Connect(function()
+		MenuController:Open(name)
+	end)
+end
+
+-- Marks the button of a window: there is something new in it.
+function MenuController.SetDot(_self: any, name: string, isNew: boolean)
+	if dots[name] ~= isNew then
+		dots[name] = isNew
+		redraw()
+	end
 end
 
 local function choose(name: string, value: any)
 	ProfileController:Choose(name, value)
 end
 
-local function fit()
-	for _, window in windows do
-		window.Fit(ScreenController.Size)
+-- Asks for a new cell, or stops waiting for it.
+local function play()
+	if WorldController.Waiting then
+		WorldController:CancelSpawn()
+	else
+		WorldController:RequestSpawn()
 	end
-	summary.Fit(ScreenController.Size)
 end
 
-function MenuController.Init(_self: any)
+function MenuController.Init(self: any)
 	menu = MenuView.new(ScreenController.Canvas)
 	summary = SummaryView.new(ScreenController.Canvas)
-	skins = SkinsWindow.new(ScreenController.Canvas, choose)
-	records = RecordsWindow.new(ScreenController.Canvas)
-	settings = SettingsWindow.new(ScreenController.Canvas, choose)
-	windows.Skins, windows.Records, windows.Settings = skins.Window, records.Window, settings.Window
-	windows.Help = HelpWindow.new(ScreenController.Canvas)
-	menuFader, summaryFader = Fader.new(menu.Frame), Fader.new(summary.Frame)
+	self:Add("Records", function(): Page
+		local records = RecordsWindow.new(ScreenController.Canvas)
+		return {
+			Window = records.Window,
+			Show = function()
+				records.Show(ProfileController.Profile, ProfileController.Records)
+			end,
+		}
+	end)
+	self:Add("Settings", function(): Page
+		local settings = SettingsWindow.new(ScreenController.Canvas, choose)
+		return {
+			Window = settings.Window,
+			Show = function()
+				settings.Show(ProfileController.Profile.Settings)
+			end,
+		}
+	end)
+	self:Add("Help", function(): Page
+		return { Window = HelpWindow.new(ScreenController.Canvas), Show = function() end }
+	end)
 
-	for name, window in windows do
-		menu.Tabs[name].Activated:Connect(function()
-			open(name)
-		end)
-		window.Close.Activated:Connect(function()
-			open(nil)
-		end)
-	end
-	for _, button in { menu.Play, summary.PlayAgain } do
+	for index, button in menu.Modes do
 		button.Activated:Connect(function()
-			WorldController:RequestSpawn()
+			WorldController:RequestArena(index)
+			redraw()
 		end)
 	end
+	menu.Play.Activated:Connect(play)
+	summary.PlayAgain.Activated:Connect(play)
 	summary.Menu.Activated:Connect(function()
 		lifeOver = nil
 		refresh()
 	end)
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		local isReady = (menuFader.Visible or summaryFader.Visible) and MenuController._shown > KEYS_SECONDS
-		if isReady and not processed and table.find(PLAY_KEYS, input.KeyCode) then
-			WorldController:RequestSpawn()
+		if processed or table.find(PLAY_KEYS, input.KeyCode) == nil then
+			return
+		elseif RewardController.Showing then
+			if RewardController.Seconds > KEYS_SECONDS then
+				MenuController._shown = 0 -- the next time that they press it is not to play yet
+				RewardController:Continue()
+			end
+		elseif screen ~= nil and opened == nil and MenuController._shown > KEYS_SECONDS then
+			if not WorldController.Waiting then
+				play()
+			end
 		end
 	end)
 
 	onWorldEvent("LifeOver", function(data: LifeOver)
 		lifeOver = data
+		screen = nil -- there can be another summary on screen, of a life that is not the last one
 		refresh()
 	end)
-	ProfileController.SkinUnlocked:Connect(function(index: number)
-		table.insert(newSkins, index)
+	ProfileController.Unlocked:Connect(function(item: Items.Item)
+		table.insert(unlocked, item)
 	end)
-	ProfileController.Changed:Connect(showProfile)
-	ProfileController.RecordsChanged:Connect(showProfile)
+	for _, signal in
+		{
+			ProfileController.Changed,
+			ProfileController.RecordsChanged,
+			RoundController.Changed,
+			WorldController.CrowdsChanged,
+		} :: { any }
+	do
+		signal:Connect(redraw)
+	end
 	WorldController.ContenderChanged:Connect(function(contender: WorldController.Contender)
 		if contender == WorldController.Me then
-			showProfile()
+			redraw()
 		end
 	end)
 	WorldController.StateChanged:Connect(onStateChanged)
 	ScreenController.Resized:Connect(fit)
 	fit()
-	showProfile()
 	refresh()
 end
 
@@ -196,11 +404,10 @@ function MenuController.Update(self: any, dt: number)
 			refresh()
 		end
 	end
-	local watched = WorldController.Followed
-	if menuFader.Visible and watched ~= self._watched then
-		self._watched = watched
-		local name = nameOf(watched)
-		menu.Watching.Text = if name then say("Watching", { name = name }) else ""
+	self._second -= dt
+	if self._second <= 0 then
+		self._second = 1
+		redraw()
 	end
 end
 

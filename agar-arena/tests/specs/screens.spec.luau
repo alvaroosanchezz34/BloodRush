@@ -1,169 +1,201 @@
 --[[
 	The layout of the interface: everything has to fit on any device and in every language.
+	What there is while playing is in hud.spec.
 ]]
 
 local roblox = require("@lune/roblox")
 
+local Engine = require("../harness/Engine")
 local check = require("../harness/check")
 local layout = require("../harness/layout")
 local play = require("../harness/play")
+local screens = require("../harness/screens")
 
 local Vector2 = roblox.Vector2
 local canvas, checkQuiet, start = play.canvas, play.quiet, play.start
 
-local WINDOWS = { "Skins", "Records", "Settings", "Help" }
-
-local SCREENS = {
-	{ Name = "small phone", Size = Vector2.new(568, 320), Touch = true },
-	{ Name = "phone", Size = Vector2.new(667, 375), Touch = true },
-	{ Name = "phone with a notch", Size = Vector2.new(844, 390), Touch = true, Notch = Vector2.new(94, 21) },
-	{ Name = "tablet", Size = Vector2.new(1024, 768), Touch = true },
-	{ Name = "small window", Size = Vector2.new(800, 600), Touch = false },
-	{ Name = "laptop", Size = Vector2.new(1366, 768), Touch = false },
-	{ Name = "desktop", Size = Vector2.new(1920, 1080), Touch = false },
-	{ Name = "ultrawide", Size = Vector2.new(3440, 1440), Touch = false },
+-- A Saturday, with a friend in the server and everything that can be waiting for a player.
+local WEEKEND = Engine.DATE + 3 * 86400
+local PLAYER = {
+	Version = 2,
+	Experience = 21000,
+	BestMass = 11999,
+	Absorbed = 12345,
+	KingSeconds = 45678,
+	Lives = 2345,
+	Wins = 123,
+	TeamWins = 234,
+	LevelPaid = 100,
+	Sparks = 1234567,
+	Stock = { Ticket = 128, BronzeChest = 45, SilverChest = 23, GoldChest = 17 },
+	Owned = { Fox = true, Viking = true, Rainbow = true, Fireworks = true, Dragon = true },
+	Look = { Skin = "Fox", Paint = "Violet", Hat = "Viking", Trail = "Rainbow", Burst = "Fireworks" },
+	Month = { Period = 2027 * 12, Points = 14 * 1200 + 1111, Premium = true, Claimed = { F1 = true, P1 = true } },
+	Week = { Period = 2976, Counts = { Pellets = 2345, KingSeconds = 123, Absorbed = 45 } },
+	Day = { Period = 20834, Counts = { Pellets = 5, Seconds = 333 }, Done = { ["1"] = true } },
+}
+-- Everything that is paid with Robux has a price.
+local PRODUCTS = {
+	{ "Shop", 'Id = "NeonPack", Product = 0', 'Id = "NeonPack", Product = 1399' },
+	{ "Shop", 'Id = "FortunePack", Product = 0', 'Id = "FortunePack", Product = 2799' },
+	{ "Shop", 'Id = "NinjaPack", Product = 0', 'Id = "NinjaPack", Product = 3499' },
+	{ "Pass", "Product = 0", "Product = 4449" },
 }
 
 return function(test)
-	-- Opens every screen of the interface on a device. Calls `look` with each one.
-	local function eachScreen(screen: any, locale: string, look: (client: any, name: string) -> ())
-		local engine, server, ana, beto = start({ Wild = true, Hazards = true }, {
-			{
-				Screen = screen.Size,
-				Touch = screen.Touch,
-				Notch = screen.Notch,
-				Locale = locale,
-				Name = "WWWWWWWWWWWWWWWWWWWW", -- the longest name that Roblox allows
-			},
-			{},
-		})
-		look(ana, "menu")
-		for _, name in WINDOWS do
-			ana:Click(canvas(ana).Menu[name])
-			engine:Run(0.6)
-			look(ana, name)
-			ana:Click(canvas(ana)[name].Close)
+	-- Opens every screen of the menu on a device. Calls `look` with each one.
+	local function visit(screen: any, locale: string, look: (client: any, name: string, root: any) -> ())
+		local data = play.savedData(1, PLAYER)
+		data.Stores.BestMass1 = {}
+		for user = 11, 20 do
+			data.Stores.BestMass1[tostring(user)] = 12000 - user
+		end
+		local engine, _, ana = start(
+			{ Wild = true, Data = data, Date = WEEKEND, Friends = { "1 2" }, Changes = PRODUCTS },
+			{ screens.client(screen, locale), {} }
+		)
+		engine:Run(6)
+		local root = canvas(ana)
+		local function open(name: string, tabs: { string })
+			local window = play.open(engine, ana, name)
+			look(ana, name, root)
+			for _, tab in tabs do
+				ana:Click(window.Content[tab])
+				engine:Run(0.3)
+				look(ana, `{name}, {tab}`, root)
+			end
+			ana:Click(window.Close)
 			engine:Run(0.6)
 		end
-		play.join(engine, ana, beto)
-		play.put(server, ana, { 500, 0, 20 })
-		play.put(server, beto, { -400, 0, 8888 })
-		engine:Run(1.5)
-		local NewsController = ana:Require("Client/Controllers/NewsController")
-		for _ = 1, 3 do
-			NewsController:Say(ana:Require("Client/View/say")("YouAreKing"))
+		look(ana, "menu", root)
+		open("Shop", {})
+		open("Chests", { "GachaTab", "ChestsTab" })
+		open("Pass", {})
+		open("Missions", {})
+		open("Collection", { "Paint", "Hat", "Trail", "Burst" })
+		open("Records", {})
+		open("Settings", {})
+		open("Help", {})
+
+		-- What is received.
+		local profile = ana:Require("Client/Controllers/ProfileController")
+		for _, request in
+			{ { "OpenChest", "GoldChest" }, { "Pull", 10 }, { "ClaimPass" }, { "ClaimGift" }, { "Redeem", "arena" } }
+		do
+			profile:Request(table.unpack(request))
+			engine:Run(0.6)
+			look(ana, `{request[1]}, closed`, root.Reward)
+			engine:Run(4)
+			look(ana, request[1], root.Reward)
+			play.dismiss(engine, ana)
 		end
+		profile:Request("Redeem", "arena")
 		engine:Run(0.5)
-		look(ana, "game")
-		play.put(server, beto, { 505, 0, 8888 })
+		look(ana, "a refusal", root.Toast)
 		engine:Run(3)
-		look(ana, "summary")
 		checkQuiet(engine)
 	end
 
-	for _, screen in SCREENS do
-		test(`everything fits on a {screen.Name}`, function()
-			eachScreen(screen, "es-es", function(client: any, name: string)
-				local gui = client.Player.PlayerGui.Hud
-				local boxes = layout.of(gui)
-				local size = gui.AbsoluteSize
-				local where = `{name} on a {screen.Name}`
-				for _, box in boxes do
-					local instance = box.Instance
-					local isScrolled = instance:FindFirstAncestorOfClass("ScrollingFrame") ~= nil
-					if not isScrolled then
-						check.that(
-							box.Left > -1 and box.Top > -1 and box.Right < size.X + 1 and box.Bottom < size.Y + 1,
-							string.format(
-								"%s: %s is out of the screen (%.0f %.0f %.0f %.0f)",
-								where,
-								instance:GetFullName(),
-								box.Left,
-								box.Top,
-								box.Right,
-								box.Bottom
-							)
-						)
-					end
-					if instance:IsA("GuiButton") then
-						local smallest = math.min(box.Right - box.Left, box.Bottom - box.Top)
-						check.that(smallest >= 26, `{where}: {instance.Name} is only {smallest} pixels big`)
-					end
-					if instance:IsA("TextLabel") and instance.Text ~= "" then
-						local pixels = instance.TextSize * box.Scale
-						check.that(pixels >= 8, `{where}: "{instance.Text}" has letters of {pixels} pixels`)
-					end
-				end
-
-				-- Things that have to be read or pressed at the same time do not overlap.
-				local separate = {}
-				local function keep(instance: any)
-					if instance.Visible then
-						table.insert(separate, layout.find(boxes, instance))
-					end
-				end
-				local root = canvas(client)
-				if name == "game" then
-					for _, child in { root.Mass, root.Ranking, root.Minimap, root.Shield } do
-						keep(child)
-					end
-					if screen.Touch then
-						keep(root.Actions.Split)
-						keep(root.Actions.Throw)
-					end
-				elseif name == "menu" then
-					for _, child in root.Menu:GetChildren() do
-						if child:IsA("TextButton") or child.Name == "LevelBar" or child.Name == "Watching" then
-							keep(child)
-						end
-					end
-				elseif name == "summary" then
-					for _, child in root.Summary:GetChildren() do
-						if child:IsA("GuiObject") then
-							keep(child)
-						end
-					end
-				end
-				for index, box in separate do
-					for other = index + 1, #separate do
-						check.that(
-							not layout.overlap(box, separate[other]),
-							`{where}: {box.Instance.Name} is over {separate[other].Instance.Name}`
-						)
-					end
-				end
-			end)
-		end)
-	end
-
-	test("every text fits in its place, in every language", function()
-		-- Average width of a letter of each font, compared with its size. Measured on the
-		-- same fonts with texts like these; it is an estimate with some margin.
-		local WIDTHS = { GothamBlack = 0.74, GothamBold = 0.64, GothamMedium = 0.6 }
+	-- What is on sale changes with the day, and what comes out of a chest is luck: here,
+	-- everything is shown once.
+	test("every name fits wherever it can be shown, in every language", function()
 		for _, locale in { "en-us", "es-es" } do
-			for _, screen in { SCREENS[3], SCREENS[7] } do
-				eachScreen(screen, locale, function(client: any, name: string)
-					local boxes = layout.of(client.Player.PlayerGui.Hud)
-					for _, box in boxes do
-						local label = box.Instance
-						if label:IsA("TextLabel") and label.TextTruncate.Name == "None" then
-							local letters = utf8.len(label.Text) or 0
-							local length = letters * label.TextSize * WIDTHS[label.Font.Name]
-							local width = (box.Right - box.Left) / box.Scale
-							local lines = 1
-							if label.TextWrapped then
-								-- Lines are cut between words, so part of each one is lost.
-								lines = math.floor((box.Bottom - box.Top) / box.Scale / label.TextSize / 1.15)
-								width *= 0.92
-							end
-							check.that(
-								length <= width * lines + 1,
-								`{name}, {locale}: "{label.Text}" needs {length} pixels and has {width * lines}`
-							)
+			local engine, _, ana = start({}, { screens.client(screens.LIST[1], locale) })
+			play.dismiss(engine, ana)
+			local root = canvas(ana)
+			root.Menu.Visible = false
+			local Items = ana:Require("Shared/Progress/Items")
+			local profile = ana:Require("Client/Controllers/ProfileController").Profile
+			local size = ana:Require("Client/Controllers/ScreenController").Size
+			local problems = {}
+			local function look(where: string, frame: any)
+				for _, problem in layout.problems(ana, frame) do
+					table.insert(problems, `{where}, {locale}: {problem}`)
+				end
+			end
+
+			local nothing = function() end
+			local shop = ana:Require("Client/View/ShopWindow")
+				.new(root, { BuyOffer = nothing, BuyPack = nothing, Redeem = nothing })
+			shop.Window.Fit(size)
+			shop.Window.Frame.Visible = true
+			for day = 0, 60 do
+				shop.Show({
+					Profile = profile,
+					Now = Engine.DATE + day * 86400,
+					Paint = 1,
+					Packs = { "1", "1", "1" },
+				})
+				look(`offers after {day} days`, shop.Window.Frame)
+			end
+			shop.Window.Frame:Destroy()
+
+			local collection = ana:Require("Client/View/CollectionWindow")
+				.new(root, { Wear = nothing, Buy = nothing, LookAt = nothing })
+			collection.Fit(size)
+			collection.Window.Open()
+			engine:Run(0.5)
+			collection.Show({ Profile = profile, Fresh = {}, Paint = 1 })
+			local content = collection.Window.Content
+			for _, kind in Items.KINDS do
+				ana:Click(content[kind])
+				local grid = content.Grid
+				local looked, before, y = {}, -1, 0
+				while y > before do
+					for _, tile in grid:GetChildren() do
+						if tile:IsA("TextButton") and tile.Visible and not looked[tile.Name] then
+							looked[tile.Name] = true
+							ana:Click(tile) -- which shows it on the left too
+							look(`{tile.Name} in the collection`, collection.Window.Frame)
 						end
+					end
+					before, y = y, ana:Scroll(grid, y + 200)
+				end
+				for _, item in Items.All do
+					check.that(item.Kind ~= kind or looked[item.Id], `{item.Id} is not in the collection`)
+				end
+			end
+			collection.Window.Frame:Destroy()
+
+			local reward = ana:Require("Client/View/RewardView").new(root)
+			reward.Fit(size)
+			local function receive(ids: { string }, count: number)
+				local prizes = {}
+				for index, id in ids do
+					local good = ana:Require("Shared/Config/Goods").item(id)
+					prizes[index] = { Good = good, Refund = if index % 2 == 0 then 600 else 0 }
+				end
+				reward.Show({ Title = "", Text = "", Prizes = prizes, Paint = 1, CanWear = count == 1 })
+				reward.Finish()
+				engine:Run(0.4)
+				look(`{table.concat(ids, " ")} received`, reward.Frame)
+			end
+			for _, count in { 1, 4, 10, 21 } do
+				local ids = {}
+				for _, item in Items.All do
+					table.insert(ids, item.Id)
+					if #ids == count then
+						receive(ids, count)
+						table.clear(ids)
+					end
+				end
+			end
+			check.equal(table.concat(problems, "\n"), "")
+			checkQuiet(engine)
+		end
+	end)
+
+	for _, screen in screens.LIST do
+		test(`everything in the menu fits on a {screen.Name}`, function()
+			local problems = {}
+			for _, locale in screen.Locales do
+				visit(screen, locale, function(client: any, name: string, root: any)
+					for _, problem in layout.problems(client, root) do
+						table.insert(problems, `{name}, {locale}: {problem}`)
 					end
 				end)
 			end
-		end
-	end)
+			check.equal(table.concat(problems, "\n"), "")
+		end)
+	end
 end

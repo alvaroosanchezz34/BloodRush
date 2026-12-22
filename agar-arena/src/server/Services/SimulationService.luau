@@ -1,9 +1,12 @@
 --!strict
 --[[
 	SimulationService
-	The server clock. On every tick it asks each pilot what its cells want to do, advances
-	the world and, every few ticks, sends each ready client a snapshot with the cells that
-	it can see.
+	The server clock and the arenas, one for each mode. On every tick it asks each pilot
+	what its cells want to do, advances the arenas in which there is somebody and, every few
+	ticks, sends each ready client a snapshot with the cells that it can see.
+
+	All the arenas share the same tick, so a client keeps its clock when it changes. One with
+	nobody in it stays as it was and costs nothing.
 
 	Clients only send intents (InputCodec), so position, speed and mass can never be
 	dictated from outside.
@@ -16,6 +19,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local InputCodec = require(Shared.Net.InputCodec)
 local SnapshotCodec = require(Shared.Net.SnapshotCodec)
+local Ground = require(Shared.Simulation.Ground)
 local Sight = require(Shared.Simulation.Sight)
 local RateLimiter = require(Shared.Util.RateLimiter)
 local Signal = require(Shared.Util.Signal)
@@ -34,23 +38,58 @@ export type Pilot = {
 	[any]: any,
 }
 
+export type Arena = {
+	Index: number, -- in Config.Modes
+	Ground: Ground.Ground,
+	World: ArenaWorld.ArenaWorld,
+	Pilots: { [number]: Pilot }, -- by owner
+	Awake: boolean, -- there is some player in it
+	King: number, -- owner that wears the crown; 0 when nobody does (see ContestService)
+	Featured: number, -- owner that is watched by the players who are not playing
+	-- The rounds change these three (see RoundService).
+	Open: boolean, -- players can get in now
+	Out: { [number]: boolean }, -- owners who cannot come back until the next round
+	Refill: boolean, -- wild cells come back after being absorbed
+}
+
 local generator = Random.new()
-local world = ArenaWorld.new(function()
-	return generator:NextNumber()
-end)
-local pilots: { [number]: Pilot } = {} -- by owner
 local inputLimiter = RateLimiter.new(NET.RateLimits.PlayerInput.Rate, NET.RateLimits.PlayerInput.Burst)
 local visible: { any } = {} -- cells for one client; reused for every one
 
+local arenas: { Arena } = {}
+
 local SimulationService = {
 	Priority = 20,
-	World = world,
-	Pilots = pilots,
-	Featured = 0, -- owner that is watched by the players who are not playing
-	Ticked = Signal.new(), -- the world has advanced one tick
-	ColonyLost = Signal.new(), -- (death) see ArenaWorld
-	SnapshotSent = Signal.new(), -- every client has been told about World.Tick
+	Arenas = arenas, -- in the order of Config.Modes
+	Tick = 0,
+	Woken = Signal.new(), -- (arena) somebody has arrived and it was empty
+	Ticked = Signal.new(), -- (arena) it has advanced one tick
+	ColonyLost = Signal.new(), -- (arena, death) see ArenaWorld
+	SnapshotSent = Signal.new(), -- (arena) everybody in it has been told about this tick
 }
+
+for index in Config.Modes do
+	local ground = Ground.new(index)
+	arenas[index] = {
+		Index = index,
+		Ground = ground,
+		World = ArenaWorld.new(ground, function()
+			return generator:NextNumber()
+		end),
+		Pilots = {},
+		Awake = false,
+		King = 0,
+		Featured = 0,
+		Open = true,
+		Out = {},
+		Refill = true,
+	}
+end
+
+-- The arena where a player or a contender is.
+function SimulationService.Of(_self: any, session: PlayerService.Session): Arena
+	return arenas[session.Contender.Arena]
+end
 
 local function onInput(player: Player, payload: unknown)
 	if not inputLimiter:Allow(player) then
@@ -66,26 +105,26 @@ local function onInput(player: Player, payload: unknown)
 	end
 end
 
-local function step()
-	local tick = world.Tick + 1
+local function step(arena: Arena, tick: number)
+	local world, pilots = arena.World, arena.Pilots
 	for owner, colony in world.Colonies do
 		local pilot, intent = pilots[owner], colony.Intent
 		if pilot then
 			intent.X, intent.Z, intent.Actions = pilot:Consume(tick)
 		end
 	end
-	world:Step()
+	world:Step(tick)
 	for _, death in world:TakeDeaths() do
 		pilots[death.Colony.Owner] = nil
-		SimulationService.ColonyLost:Fire(death)
+		SimulationService.ColonyLost:Fire(arena, death)
 	end
-	SimulationService.Ticked:Fire()
+	SimulationService.Ticked:Fire(arena)
 end
 
-local function sendSnapshot(session: PlayerService.Session)
-	local owner = session.Contender.Owner
+local function sendSnapshot(arena: Arena, session: PlayerService.Session)
+	local world, owner = arena.World, session.Contender.Owner
 	local colony = world.Colonies[owner]
-	local followed = colony or world.Colonies[session.Watching] or world.Colonies[SimulationService.Featured]
+	local followed = colony or world.Colonies[session.Watching] or world.Colonies[arena.Featured]
 	table.clear(visible)
 	if followed then
 		local x, z, viewHeight = Sight.of(followed.Pieces)
@@ -101,13 +140,49 @@ local function sendSnapshot(session: PlayerService.Session)
 
 	local lead = if session.Inputs then session.Inputs:TakeLead() else nil
 	local own: any = if colony then { Body = colony, ShieldTicks = colony.ShieldTick - world.Tick } else nil
-	for _, packet in SnapshotCodec.encode(world.Tick, lead, if followed then followed.Owner else 0, own, visible) do
+	local watched = if followed then followed.Owner else 0
+	for _, packet in SnapshotCodec.encode(arena.Index, world.Tick, lead, watched, own, visible) do
 		Remotes.Snapshot:FireClient(session.Player, packet)
 	end
 end
 
-function SimulationService.Init(_self: any)
+local function sendSnapshots()
+	for _, session in PlayerService.Sessions do
+		if session.Ready then
+			sendSnapshot(SimulationService:Of(session), session)
+		end
+	end
+	for _, arena in arenas do
+		if arena.Awake then
+			SimulationService.SnapshotSent:Fire(arena)
+		end
+	end
+end
+
+local function advance()
+	local tick = SimulationService.Tick + 1
+	SimulationService.Tick = tick
+	for _, arena in arenas do
+		arena.Awake = arena.Awake and PlayerService:Count(arena.Index) > 0
+		if arena.Awake then
+			step(arena, tick)
+		end
+	end
+	if tick % NET.SnapshotInterval == 0 then
+		sendSnapshots()
+	end
+end
+
+function SimulationService.Init(self: any)
 	Remotes.PlayerInput.OnServerEvent:Connect(onInput)
+	PlayerService.SessionEntered:Connect(function(session: PlayerService.Session)
+		local arena = self:Of(session)
+		if not arena.Awake then
+			arena.Awake = true
+			arena.World.Tick = SimulationService.Tick
+			SimulationService.Woken:Fire(arena)
+		end
+	end)
 	PlayerService.SessionClosing:Connect(function(session: PlayerService.Session)
 		inputLimiter:Forget(session.Player)
 	end)
@@ -120,15 +195,7 @@ function SimulationService.Start(_self: any)
 		pending = math.min(pending + dt, NET.MaxTicksPerFrame * TICK_SECONDS)
 		while pending >= TICK_SECONDS do
 			pending -= TICK_SECONDS
-			step()
-			if world.Tick % NET.SnapshotInterval == 0 then
-				for _, session in PlayerService.Sessions do
-					if session.Ready then
-						sendSnapshot(session)
-					end
-				end
-				SimulationService.SnapshotSent:Fire()
-			end
+			advance()
 		end
 	end)
 end

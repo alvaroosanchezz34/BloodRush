@@ -20,7 +20,7 @@ type Crystal = {
 }
 
 local Crystals = {
-	COUNT = CRYSTALS.Count,
+	COUNT = CRYSTALS.Count, -- the most in any arena; the others are always broken
 }
 Crystals.__index = Crystals
 
@@ -48,6 +48,12 @@ end
 
 function Crystals.Break(self: Crystals, index: number)
 	self._list[index].Standing = false
+end
+
+function Crystals.Clear(self: Crystals)
+	for index = 1, CRYSTALS.Count do
+		self:Break(index)
+	end
 end
 
 -- Where a crystal is on a tick, which can be between two of them.

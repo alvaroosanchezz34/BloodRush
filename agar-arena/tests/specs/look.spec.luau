@@ -35,11 +35,6 @@ return function(test)
 		return parts
 	end
 
-	local function setSkin(server: any, client: any, skin: number, color: number?)
-		local contender = play.contender(server, client)
-		server:Require("Server/Services/RosterService"):SetLook(contender, color or contender.ColorIndex, skin)
-	end
-
 	-- Places --------------------------------------------------------------------
 
 	test("each disc is seen exactly where the simulation says, whatever its height", function()
@@ -162,7 +157,7 @@ return function(test)
 		local engine, server, ana, beto, carla = start({ Pellets = 0 }, { {}, {}, {} })
 		play.join(engine, ana, beto, carla)
 		for index, client in { ana, beto, carla } do
-			setSkin(server, client, 13 - index)
+			play.wear(server, client, { Skin = 13 - index, Hat = index })
 			play.put(server, client, { index * 100 - 200, 0, 100 * 3 ^ index })
 		end
 		play.serverWorld(server).Colonies[play.contender(server, beto).Owner].ShieldTick = 1e9
@@ -294,7 +289,27 @@ return function(test)
 
 	-- Skins ------------------------------------------------------------------------
 
-	test("every skin is drawn inside its cell, with its shapes and its tones", function()
+	-- How far a part goes from a place, at its farthest point, as it is seen.
+	local function reachOf(client: any, part: any, round: boolean, centerX: number, centerZ: number): number
+		local x, z, scale = seen(client, part)
+		if round then
+			return part.Size.Y / 2 * scale + math.sqrt((x - centerX) ^ 2 + (z - centerZ) ^ 2)
+		end
+		local reach = 0
+		for _, corner in { Vector2.new(1, 1), Vector2.new(1, -1) } do
+			local offset = part.CFrame:VectorToWorldSpace(
+				roblox.Vector3.new(part.Size.X / 2 * corner.X, 0, part.Size.Z / 2 * corner.Y)
+			)
+			for _, side in { 1, -1 } do
+				local cornerX = x + offset.X * side * scale - centerX
+				local cornerZ = z + offset.Z * side * scale - centerZ
+				reach = math.max(reach, math.sqrt(cornerX ^ 2 + cornerZ ^ 2))
+			end
+		end
+		return reach
+	end
+
+	test("every skin is drawn inside its cell, with its shapes and its colours", function()
 		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
 		play.join(engine, ana, beto)
 		play.put(server, ana, { 0, 60, 300 })
@@ -306,44 +321,27 @@ return function(test)
 		local Config = ana:Require("Shared/Config")
 		local tone = ana:Require("Client/View/tone")
 		for index, skin in Config.Skins do
-			setSkin(server, beto, index, index % 12 + 1)
-			engine:Run(0.4)
+			local paint = index % 12 + 1 -- those that do not change with time
+			play.wear(server, beto, { Skin = index, Paint = paint })
+			engine:Run(0.25)
 			local container = view(ana, "Player2")
-			local color = Config.Theme.Cells[index % 12 + 1]
+			local color = skin.Body or Config.Paints[paint].Color
 			local body = drawn(container, "Body")[1]
-			check.equal(body.Color, color)
+			check.equal(body.Color, color, `colour of {skin.Id}`)
 			local parts = drawn(container, "Pattern")
 			check.equal(#parts, #skin.Shapes, `shapes of {skin.Id}`)
-			local centerX, centerZ, bodyScale = seen(ana, body)
-			local limit = body.Size.Y / 2 * bodyScale
-			for shape, part in parts do
-				check.equal(part.Color, tone(color, skin.Shapes[shape].Tone), `tone in {skin.Id}`)
-				local x, z, scale = seen(ana, part)
-				local reach
-				if skin.Shapes[shape].Round then
-					reach = part.Size.Y / 2
-				else
-					-- To its farthest corner.
-					reach = 0
-					for _, corner in { Vector2.new(1, 1), Vector2.new(1, -1) } do
-						local offset = part.CFrame:VectorToWorldSpace(
-							roblox.Vector3.new(part.Size.X / 2 * corner.X, 0, part.Size.Z / 2 * corner.Y)
-						)
-						for _, side in { 1, -1 } do
-							local cornerX = x + offset.X * side * scale - centerX
-							local cornerZ = z + offset.Z * side * scale - centerZ
-							reach = math.max(reach, math.sqrt(cornerX ^ 2 + cornerZ ^ 2))
-						end
-					end
-				end
-				if skin.Shapes[shape].Round then
-					reach = reach * scale + math.sqrt((x - centerX) ^ 2 + (z - centerZ) ^ 2)
-				end
-				check.that(reach <= limit * 1.01, `{skin.Id}: a shape goes {reach / limit} times the body away`)
+			local membrane = drawn(container, "Membrane")[1]
+			local centerX, centerZ, scale = seen(ana, membrane)
+			local limit = membrane.Size.Y / 2 * scale
+			for order, part in parts do
+				local shape = skin.Shapes[order]
+				check.equal(part.Color, shape.Color or tone(color, shape.Tone), `colour in {skin.Id}`)
+				local reach = reachOf(ana, part, shape.Round, centerX, centerZ)
+				check.that(reach <= limit * 1.01, `{skin.Id}: a shape goes {reach / limit} times the radius away`)
 			end
 			check.equal(#drawn(container, "Core"), if skin.Core then 1 else 0, `nucleus of {skin.Id}`)
 		end
-		setSkin(server, beto, 1)
+		play.wear(server, beto, { Skin = 1 })
 		engine:Run(0.2)
 		check.equal(#drawn(view(ana, "Player2"), "Pattern"), 0)
 		checkQuiet(engine)
@@ -352,7 +350,7 @@ return function(test)
 	test("small cells are drawn with fewer layers", function()
 		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
 		play.join(engine, ana, beto)
-		setSkin(server, beto, 8)
+		play.wear(server, beto, { Skin = 8, Hat = 1 })
 		-- From very far, and then from close by.
 		play.put(server, ana, { 0, 0, 6000 }, { 200, 0, 6000 })
 		play.put(server, beto, { 100, 100, 20 })
@@ -363,11 +361,14 @@ return function(test)
 		end
 		check.equal(names.Pattern, nil)
 		check.equal(names.Gloss, nil)
+		check.equal(names.Hat, nil)
 		check.equal(names.Membrane and names.Body, true)
 		play.put(server, ana, { 100, 70, 20 })
 		play.put(server, beto, { 100, 100, 20 })
 		engine:Run(4)
-		check.equal(#drawn(view(ana, "Player2"), "Pattern"), 8)
+		local Config = ana:Require("Shared/Config")
+		check.equal(#drawn(view(ana, "Player2"), "Pattern"), #Config.Skins[8].Shapes)
+		check.that(#drawn(view(ana, "Player2"), "Hat") > 0, "without hat")
 		check.that(#drawn(view(ana, "Player2"), "Gloss") > 0, "without shine")
 		checkQuiet(engine)
 	end)

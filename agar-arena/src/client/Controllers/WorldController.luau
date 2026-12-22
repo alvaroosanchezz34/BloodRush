@@ -1,12 +1,16 @@
 --!strict
 --[[
 	WorldController
-	What this client knows about who is in the arena. It joins two streams sent by the
+	What this client knows about its arena and who is in it. It joins two streams sent by the
 	server, announcements (who exists, reliable and in order) and snapshots (where their
 	cells are, unreliable), and keeps one table per cell with values ready to be drawn.
 
 	The player's own cells are predicted; all the others are interpolated, and therefore
 	drawn slightly in the past: DrawTick.
+
+	There is an arena for each mode. When the player goes to another one, the server says so
+	with "Enter" and everything here starts again. Only the clock goes on: all the arenas
+	share it.
 ]]
 
 local Players = game:GetService("Players")
@@ -15,9 +19,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local SnapshotCodec = require(Shared.Net.SnapshotCodec)
+local Choices = require(Shared.Progress.Choices)
+local Body = require(Shared.Simulation.Body)
 local CellId = require(Shared.Simulation.CellId)
 local CellMath = require(Shared.Simulation.CellMath)
-local Body = require(Shared.Simulation.Body)
+local Ground = require(Shared.Simulation.Ground)
 local Signal = require(Shared.Util.Signal)
 local Remotes = Shared.Remotes
 
@@ -27,14 +33,7 @@ local SnapshotClock = require(script.Parent.Parent.Netcode.SnapshotClock)
 local onWorldEvent = require(script.Parent.Parent.Netcode.onWorldEvent)
 local InputController = require(script.Parent.InputController)
 
--- Somebody who can be in the arena; see RosterService in the server.
-export type Contender = {
-	Owner: number,
-	UserId: number, -- 0 for the wild cells
-	Name: string,
-	ColorIndex: number,
-	Skin: number,
-}
+export type Contender = Choices.Contender
 
 export type Cell = {
 	Id: number,
@@ -53,6 +52,7 @@ export type Cell = {
 }
 
 local REQUEST_TIMEOUT = 2 -- seconds after which a request to appear is considered lost
+local MODE_TIMEOUT = 2.5 -- the same, for going to another arena; it is asked for again
 local FORGET_TICKS = 60 -- for how long the disappearance of a cell is remembered
 
 local localPlayer = Players.LocalPlayer
@@ -69,9 +69,12 @@ local ownTick = -1 -- of the last one with cells of this player
 local receivedParts = 0 -- of that snapshot, one bit for each
 local requestedAt: number? = nil -- when the pending request to appear was sent
 local roundTrip = 0.1 -- seconds between that request and its answer
+local movedAt = 0 -- when it was asked to go to another arena for the last time
+local wantsToPlay = false -- as soon as it gets there
 
 local OwnThrown, OwnJoined = Signal.new(), Signal.new()
-local prediction = PredictedBody.new({
+local firstGround = Ground.new(1)
+local prediction = PredictedBody.new(firstGround, {
 	Thrown = function(piece: Body.Piece, fromX: number, fromZ: number, x: number, z: number)
 		OwnThrown:Fire(piece.Slot, fromX, fromZ, x, z)
 	end,
@@ -83,9 +86,14 @@ local prediction = PredictedBody.new({
 
 local WorldController = {
 	Priority = 20,
-	Joined = false, -- the server has sent the list of contenders
+	Joined = false, -- the server has said in which arena the player is
 	Playing = false, -- the player has cells
+	Waiting = false, -- they will have them as soon as a round starts
 	Life = 0, -- how many times they have appeared
+	Crowds = {} :: { number }, -- players that play in each arena
+	Arena = 0, -- position of its mode in Config.Modes
+	WantedArena = 0, -- the one that the player has chosen; it takes a moment to get there
+	Ground = firstGround, -- its rules and its border
 	Me = nil :: Contender?,
 	Contenders = contenders, -- by owner
 	Cells = cells, -- by id; the ones that have to be drawn
@@ -93,10 +101,12 @@ local WorldController = {
 	Prediction = prediction,
 	Followed = 0, -- owner of the cells to watch
 	DrawTick = 0, -- moment of the server's clock in which the other cells are drawn
+	Entered = Signal.new(), -- the player is in another arena, about which nothing is known yet
 	CellAdded = Signal.new(), -- (cell)
 	CellRemoved = Signal.new(), -- (cell)
 	ContenderChanged = Signal.new(), -- (contender) it looks different
-	StateChanged = Signal.new(), -- Joined or Playing has a new value
+	StateChanged = Signal.new(), -- Joined, Playing or Waiting has a new value
+	CrowdsChanged = Signal.new(),
 	OwnThrown = OwnThrown, -- (slot, fromX, fromZ, x, z) an own cell has thrown mass
 	OwnJoined = OwnJoined, -- (slot, intoSlot) two own cells have become one
 }
@@ -146,6 +156,11 @@ function WorldController.IsMine(self: any, id: number): boolean
 	return self.Me ~= nil and CellId.owner(id) == self.Me.Owner
 end
 
+-- True when neither can absorb the other: they are from the same player or the same team.
+function WorldController.AreAllies(_self: any, a: Contender, b: Contender): boolean
+	return a.Owner == b.Owner or (a.Team ~= 0 and a.Team == b.Team)
+end
+
 local function learn(contender: Contender)
 	local known = contenders[contender.Owner]
 	if known then
@@ -158,6 +173,7 @@ local function learn(contender: Contender)
 		contenders[contender.Owner] = contender
 		if contender.UserId == localPlayer.UserId then
 			WorldController.Me = contender
+			WorldController.ContenderChanged:Fire(contender)
 		end
 	end
 end
@@ -167,6 +183,7 @@ local function setPlaying(playing: boolean)
 		WorldController.Playing = playing
 		if playing then
 			WorldController.Life += 1
+			WorldController.Waiting = false
 		else
 			prediction:Stop()
 		end
@@ -219,8 +236,8 @@ end
 
 local function onSnapshot(packet: buffer)
 	local snapshot = SnapshotCodec.decode(packet)
-	if snapshot.Tick < newestTick then
-		return -- it was overtaken by a newer one on the way
+	if snapshot.Tick < newestTick or snapshot.Arena ~= WorldController.Arena then
+		return -- it was overtaken by a newer one on the way, or it is about another arena
 	elseif snapshot.Tick > newestTick then
 		newestTick = snapshot.Tick
 		receivedParts = 0
@@ -316,8 +333,12 @@ local function updateOtherCells(now: number)
 	end
 end
 
--- Asks for a new cell. The server decides whether and where.
-function WorldController.RequestSpawn(_self: any)
+-- Asks for a new cell. The server decides whether, when and where.
+function WorldController.RequestSpawn(self: any)
+	if self.Arena ~= self.WantedArena then
+		wantsToPlay = true
+		return
+	end
 	local now = os.clock()
 	if requestedAt == nil or now - requestedAt > REQUEST_TIMEOUT then
 		requestedAt = now
@@ -325,22 +346,75 @@ function WorldController.RequestSpawn(_self: any)
 	Remotes.RequestSpawn:FireServer()
 end
 
+-- They do not want to wait for the round any more.
+function WorldController.CancelSpawn(self: any)
+	wantsToPlay = false
+	if self.Waiting then
+		self.Waiting = false
+		Remotes.RequestSpawn:FireServer(false)
+		self.StateChanged:Fire()
+	end
+end
+
+-- Asks to go to the arena of another mode.
+function WorldController.RequestArena(self: any, arena: number)
+	if self.Joined and arena ~= self.WantedArena then
+		self.WantedArena = arena
+		movedAt = os.clock()
+		Remotes.ChooseMode:FireServer(arena)
+	end
+end
+
+local function onEnter(news: { Arena: number, Contenders: { Contender } })
+	for id in cells do
+		WorldController:Remove(id, newestTick)
+	end
+	for _, known in { contenders, arriving, removed } :: { any } do
+		table.clear(known)
+	end
+	receivedParts, requestedAt = 0, nil
+	WorldController.Arena, WorldController.WantedArena = news.Arena, news.Arena
+	WorldController.Ground = Ground.new(news.Arena)
+	WorldController.Me, WorldController.Followed = nil, 0
+	WorldController.Waiting = false
+	prediction:Enter(WorldController.Ground)
+	setPlaying(false)
+	for _, contender in news.Contenders do
+		learn(contender)
+	end
+	WorldController.Joined = true
+	WorldController.Entered:Fire()
+	WorldController.StateChanged:Fire()
+	if wantsToPlay then
+		wantsToPlay = false
+		WorldController:RequestSpawn()
+	end
+end
+
 function WorldController.Init(_self: any)
-	onWorldEvent("Roster", function(everybody: { Contender })
-		for _, contender in everybody do
-			learn(contender)
-		end
-		WorldController.Joined = true
-		WorldController.StateChanged:Fire()
-	end)
+	onWorldEvent("Enter", onEnter)
 	onWorldEvent("Contender", learn)
 	onWorldEvent("Gone", function(owner: number)
 		contenders[owner] = nil
+	end)
+	onWorldEvent("Crowds", function(crowds: { number })
+		WorldController.Crowds = crowds
+		WorldController.CrowdsChanged:Fire()
+	end)
+	onWorldEvent("Waiting", function()
+		requestedAt = nil
+		WorldController.Waiting = true
+		WorldController.StateChanged:Fire()
 	end)
 	Remotes.Snapshot.OnClientEvent:Connect(onSnapshot)
 end
 
 function WorldController.Update(self: any, dt: number)
+	if self.Arena ~= self.WantedArena and os.clock() - movedAt > MODE_TIMEOUT then
+		-- Too many changes in a row, and the server has not listened to the last one.
+		movedAt = os.clock()
+		Remotes.ChooseMode:FireServer(self.WantedArena)
+	end
 	if self.Playing then
 		local x, z = InputController:GetTarget(prediction:Newest())
 		local packet = prediction:Update(dt, x, z, InputController:TakeActions())

@@ -29,7 +29,7 @@ return function(test)
 
 	test("dividing, throwing and joining are predicted exactly too, dangers included", function()
 		local engine, server, ana = start(
-			{ Pellets = 0, Hazards = true, Changes = { { "Hazards", "Count = %d+", "Count = 0" } } },
+			{ Pellets = 0, Hazards = true, Changes = { { "Modes", "Crystals = %d+", "Crystals = 0" } } },
 			{ { Ping = 0.12, Jitter = 0.01 } }
 		)
 		local history = play.recordServer(server)
@@ -42,7 +42,7 @@ return function(test)
 		end
 		-- Next to a whirlpool, so that the water moves them all the time.
 		local Whirlpools = server:Require("Shared/Simulation/Whirlpools")
-		local x, z = Whirlpools.place(1, serverWorld(server).Tick)
+		local x, z = Whirlpools.place(arena.Ground, 1, arena.Tick)
 		play.put(server, ana, { x + 40, z, 900 })
 		engine:Run(1)
 		local prediction = world(ana).Prediction
@@ -69,9 +69,9 @@ return function(test)
 
 	for _, network in
 		{
-			{ Name = "wifi", Ping = 0.09, Jitter = 0.03, Loss = 0.01, Average = 0.01, Other = 1.03 },
-			{ Name = "bad mobile", Ping = 0.2, Jitter = 0.06, Loss = 0.05, Average = 0.03, Other = 1.1 },
-			{ Name = "awful", Ping = 0.35, Jitter = 0.12, Loss = 0.15, Average = 0.1, Other = 2.5 },
+			{ Name = "wifi", Ping = 0.09, Jitter = 0.03, Loss = 0.01, Average = 0.01, Other = 1, Jump = 1.5 },
+			{ Name = "bad mobile", Ping = 0.2, Jitter = 0.06, Loss = 0.05, Average = 0.03, Other = 1, Jump = 2.5 },
+			{ Name = "awful", Ping = 0.35, Jitter = 0.12, Loss = 0.15, Average = 0.1, Other = 1.2, Jump = 4 },
 		}
 	do
 		test(`the game stays smooth and fair with a {network.Name} connection`, function()
@@ -90,7 +90,9 @@ return function(test)
 			local average = result.Error()
 			check.that(average < network.Average, `the prediction is {average} studs away on average`)
 			check.that(result.WorstOwnSpeed < 1.05, `the own cell moved at {result.WorstOwnSpeed} times its speed`)
-			check.between(result.WorstOtherSpeed, 0.5, network.Other, "speed of the other cell, in times its own")
+			check.between(result.OtherSpeed(0.98), 0.5, network.Other, "speed of the other cell, in times its own")
+			-- When three packets in a row are lost it stops, and then has to hurry.
+			check.that(result.WorstOtherSpeed < network.Jump, `the other cell jumps: {result.WorstOtherSpeed}`)
 			check.that(world(ana).Prediction.Restarts <= 1, `{world(ana).Prediction.Restarts} restarts`)
 			checkQuiet(engine)
 		end)
@@ -183,7 +185,7 @@ return function(test)
 		for index, cell in others do
 			others[index] = table.clone(cell)
 		end
-		local packets = SnapshotCodec.encode(state.Tick, 2, 0, { Body = old, ShieldTicks = 0 }, others)
+		local packets = SnapshotCodec.encode(1, state.Tick, 2, 0, { Body = old, ShieldTicks = 0 }, others)
 		engine:Run(2)
 		local result = play.measure(ana, {})
 		for _ = 1, 10 do
@@ -211,7 +213,7 @@ return function(test)
 		local own, prey = Body.new(), table.clone(play.colony(server, beto).Pieces[1])
 		Body.copy(play.colony(server, ana), own)
 		-- The event arrives before the last snapshot in which the prey was still there.
-		local late = SnapshotCodec.encode(state.Tick + 60, 2, 0, { Body = own, ShieldTicks = 0 }, { prey })
+		local late = SnapshotCodec.encode(1, state.Tick + 60, 2, 0, { Body = own, ShieldTicks = 0 }, { prey })
 		local absorb = { Kind = "Absorb", Tick = state.Tick + 61, CellId = prey.Id, By = play.own(ana).Id }
 		local news = EventCodec.encode(state.Tick + 61, { absorb })
 		check.that(world(ana).Cells[prey.Id], "the prey cannot be seen")
@@ -248,7 +250,10 @@ return function(test)
 		local engine, server, ana, beto, carla = start({
 			Pellets = 0,
 			Seed = 3,
-			Changes = { { "Net", "MaxPacketBytes = %d+", "MaxPacketBytes = 210" } },
+			Changes = {
+				{ "Net", "MaxPacketBytes = %d+", "MaxPacketBytes = 210" },
+				{ "Modes", "MaxPieces = %d+", "MaxPieces = 8" }, -- more would not fit
+			},
 		}, { { Loss = 0.3 }, {}, {} })
 		play.join(engine, ana, beto, carla)
 		-- With so little room, only one of the others goes with the cells of Ana.

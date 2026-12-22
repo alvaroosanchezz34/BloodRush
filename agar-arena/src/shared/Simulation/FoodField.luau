@@ -76,6 +76,28 @@ function FoodField.Place(self: FoodField, pellet: number, x: number, z: number)
 	self._bucketOf[pellet] = index
 end
 
+-- Takes everything out of the arena.
+function FoodField.Clear(self: FoodField)
+	for pellet = 1, COUNT do
+		self:Remove(pellet)
+	end
+end
+
+-- Takes out what is farther than `radius` from the centre: the border has passed over it.
+-- `remove` does it in another way, if something else has to know.
+function FoodField.Trim(self: FoodField, radius: number, remove: ((pellet: number) -> ())?)
+	local limit = radius * radius
+	for pellet = 1, COUNT do
+		if self:Has(pellet) and self.X[pellet] ^ 2 + self.Z[pellet] ^ 2 > limit then
+			if remove then
+				remove(pellet)
+			else
+				self:Remove(pellet)
+			end
+		end
+	end
+end
+
 -- Writes in `found` the pellets whose centre is closer than `radius` to (x, z) and
 -- returns how many there are. What was in `found` after them stays there: ignore it.
 function FoodField.Find(self: FoodField, x: number, z: number, radius: number, found: { number }): number

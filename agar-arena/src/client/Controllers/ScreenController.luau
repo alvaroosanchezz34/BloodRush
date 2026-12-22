@@ -72,7 +72,7 @@ function ScreenController.Init(_self: any)
 	local dark = create("Frame", {
 		Name = "Backdrop",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Config.Theme.Arena.Void,
+		BackgroundColor3 = Config.Theme.Ui.Shade,
 		BackgroundTransparency = 0.4,
 		BorderSizePixel = 0,
 	})

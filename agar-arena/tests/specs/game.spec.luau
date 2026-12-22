@@ -22,6 +22,12 @@ return function(test)
 		return false
 	end
 
+	-- What the Loader says when nothing has failed.
+	local function allRunning(folder: any): string
+		local count = #folder:GetChildren()
+		return `{count}/{count} modules running`
+	end
+
 	-- Puts everybody in a row: on the same screen, but too far from each other to touch.
 	local function lineUp(engine: any, server: any, mass: number, ...: any)
 		for index, client in { ... } do
@@ -33,9 +39,10 @@ return function(test)
 
 	test("server and clients start without errors or warnings, with everything on", function()
 		local engine, server, ana, beto = start({ Wild = true, Hazards = true }, { {}, { Touch = true } })
-		check.that(said(server, "11/11 modules running"), "the server did not start completely")
+		check.that(said(server, allRunning(server:Find("Server/Services"))), "the server did not start completely")
 		for _, client in { ana, beto } do
-			check.that(said(client, "21/21 modules running"), "a client did not start completely")
+			local controllers = client:Find("Client/Controllers")
+			check.that(said(client, allRunning(controllers)), "a client did not start completely")
 			check.equal(world(client).Joined, true)
 		end
 		play.join(engine, ana, beto)
@@ -60,6 +67,8 @@ return function(test)
 		end
 		check.equal(#serverWorld(server).Cells, 0)
 
+		check.equal(canvas.Reward.Visible, true, "the welcome of somebody who comes for the first time")
+		play.dismiss(engine, ana)
 		ana:Click(canvas.Menu.Play)
 		engine:Run(1)
 		check.equal(#serverWorld(server).Cells, 1)
@@ -90,13 +99,14 @@ return function(test)
 		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.08 } })
 		play.join(engine, ana)
 		local piece = play.colony(server, ana).Pieces[1]
-		local x, z = piece.X, piece.Z
 		-- Towards the centre, so that the border is never reached.
-		local degrees = math.deg(math.atan2(-z, -x))
+		local degrees = math.deg(math.atan2(-piece.Z, -piece.X))
 		play.point(ana, degrees)
+		engine:Run(0.5) -- it takes a moment to get to its full speed
+		local x, z = piece.X, piece.Z
 		engine:Run(3)
 		local distance = math.sqrt((piece.X - x) ^ 2 + (piece.Z - z) ^ 2)
-		check.near(distance, play.TOP_SPEED * 3, 12, "distance in three seconds")
+		check.near(distance, play.TOP_SPEED * 3, 2, "distance in three seconds")
 		check.near(math.deg(math.atan2(piece.VZ, piece.VX)), degrees, 2, "direction")
 
 		ana.Mouse = ana.Camera.ViewportSize / 2
@@ -176,9 +186,15 @@ return function(test)
 			remotes.ClientReady:FireServer("again")
 			remotes.SaveChoice:FireServer("Skin", "Royal")
 			remotes.SaveChoice:FireServer("Experience", 1e9)
-			remotes.SaveChoice:FireServer({ "Color" }, { 5 })
-			remotes.SaveChoice:FireServer("Color", 0 / 0)
+			remotes.SaveChoice:FireServer({ "Paint" }, { "Gold" })
+			remotes.SaveChoice:FireServer("Effects", 0 / 0)
 			remotes.SaveChoice:FireServer()
+			remotes.ChooseMode:FireServer(0 / 0)
+			remotes.ChooseMode:FireServer(#server:Require("Shared/Config").Modes + 1)
+			remotes.ChooseMode:FireServer({ 2 })
+			remotes.ChooseMode:FireServer()
+			remotes.Trade:FireServer("BuyItem", "Royal")
+			remotes.Trade:FireServer({}, {}, {})
 			remotes.DevCommand:FireServer(math.huge)
 			remotes.DevCommand:FireServer("Fly")
 		end)
@@ -187,7 +203,8 @@ return function(test)
 		check.equal(play.colony(server, cheater), colony, "another life")
 		check.equal(#colony.Pieces, 1, "cells")
 		check.equal(colony.Pieces[1].Mass, 20, "mass")
-		check.equal(play.contender(server, cheater).Skin, 1, "skin")
+		check.equal(play.contender(server, cheater).Outfit.Skin, 1, "skin")
+		check.equal(play.contender(server, cheater).Arena, 1, "arena")
 		check.equal(#serverWorld(server).Cells, 2)
 		checkQuiet(engine)
 	end)
@@ -383,7 +400,22 @@ return function(test)
 		check.near(play.own(ana).X, play.colony(server, ana).Pieces[1].X, 0.1)
 		ana:Press(KeyCode.X)
 		engine:Run(1)
-		check.that(ana:Require("Client/Controllers/ProfileController").Profile.Experience >= 500, "experience")
+		local Profiles = ana:Require("Client/Controllers/ProfileController")
+		check.that(Profiles.Profile.Experience >= 500, "experience")
+		local sparks = Profiles.Profile.Sparks
+		ana:Press(KeyCode.G)
+		ana:Press(KeyCode.P)
+		engine:Run(1)
+		check.equal(Profiles.Profile.Sparks, sparks + 5000, "sparks")
+		check.equal(Profiles.Profile.Stock.Ticket, 10, "tickets")
+		check.equal(ana:Require("Shared/Economy/Pass").tier(Profiles.Profile.Month.Points), 1, "tier of the pass")
+		play.world(ana):RequestArena(play.modeOf(ana, "Teams"))
+		engine:Run(2)
+		local rounds = ana:Require("Client/Controllers/RoundController")
+		check.equal(rounds.Round.State, "Playing")
+		ana:Press(KeyCode.N)
+		engine:Run(0.5)
+		check.equal(rounds.Round.State, "Over", "the round goes on")
 		checkQuiet(engine)
 
 		local live, liveServer, beto = start({ Studio = false, Pellets = 0 }, { {} })

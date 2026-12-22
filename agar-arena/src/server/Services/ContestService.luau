@@ -1,8 +1,8 @@
 --!strict
 --[[
 	ContestService
-	Who is winning. Once per second it orders everybody by mass, decides who wears the
-	crown and sends the ranking to each client with its own place (see RankingCodec):
+	Who is winning. Once per second it orders everybody in each arena by mass, decides who
+	wears the crown and sends the ranking to each client with its own place (RankingCodec):
 
 	  WorldEvent "Ranking", buffer
 ]]
@@ -16,8 +16,10 @@ local Body = require(Shared.Simulation.Body)
 
 local ArenaWorld = require(script.Parent.Parent.World.ArenaWorld)
 local PlayerService = require(script.Parent.PlayerService)
+local RosterService = require(script.Parent.RosterService)
 local SimulationService = require(script.Parent.SimulationService)
 
+type Arena = SimulationService.Arena
 type Colony = ArenaWorld.Colony
 
 local RANKING = Config.Contest.Ranking
@@ -28,11 +30,8 @@ local UPDATE_TICKS = math.round(RANKING.Seconds * Config.Net.TickRate)
 -- with the first one: changing all the time would be dizzying.
 local FEATURED_SHARE = 0.6
 
-local world = SimulationService.World
-
 local ContestService = {
 	Priority = 50,
-	King = 0, -- owner that wears the crown; 0 when nobody does
 }
 
 local function isAhead(a: Colony, b: Colony): boolean
@@ -42,8 +41,8 @@ local function isAhead(a: Colony, b: Colony): boolean
 	return a.Owner < b.Owner
 end
 
-function ContestService._crown(self: any, first: Colony?)
-	local king: Colony? = world.Colonies[self.King]
+local function crown(arena: Arena, first: Colony?)
+	local king: Colony? = arena.World.Colonies[arena.King]
 	if king and king.Mass < KING.MinMass then
 		king = nil
 	end
@@ -52,50 +51,63 @@ function ContestService._crown(self: any, first: Colony?)
 			king = first
 		end
 	end
-	self.King = if king then king.Owner else 0
+	arena.King = if king then king.Owner else 0
 	if king then
 		king.KingSeconds += RANKING.Seconds
 	end
 end
 
-function ContestService._feature(_self: any, first: Colony?)
-	local featured = world.Colonies[SimulationService.Featured]
+local function feature(arena: Arena, first: Colony?)
+	local featured = arena.World.Colonies[arena.Featured]
 	if first == nil then
-		SimulationService.Featured = 0
+		arena.Featured = 0
 	elseif featured == nil or featured.Mass < first.Mass * FEATURED_SHARE then
-		SimulationService.Featured = first.Owner
+		arena.Featured = first.Owner
 	end
 end
 
-function ContestService.Update(self: any)
-	local order: { Colony } = {}
-	for _, colony in world.Colonies do
-		table.insert(order, colony)
+-- The other members of a team, and where each one is.
+local function alliesOf(arena: Arena, contender: RosterService.Contender): { { X: number, Z: number } }
+	local allies: { { X: number, Z: number } } = {}
+	if contender.Team > 0 then
+		for owner, colony in arena.World.Colonies do
+			if colony.Team == contender.Team and owner ~= contender.Owner then
+				local x, z = Body.center(colony)
+				table.insert(allies, { X = x, Z = z })
+			end
+		end
 	end
-	table.sort(order, isAhead)
-	self:_crown(order[1])
-	self:_feature(order[1])
+	return allies
+end
 
-	local top, placeOf = {}, {}
+-- Sends the ranking to everybody in an arena, or only to one of them.
+local function send(arena: Arena, order: { Colony }, only: PlayerService.Session?)
+	local world = arena.World
+	local top, placeOf, teams = {}, {}, table.create(arena.Ground.Rules.Teams, 0)
 	for place, colony in order do
 		placeOf[colony.Owner] = place
-		colony.BestPlace = if colony.BestPlace == 0 then place else math.min(colony.BestPlace, place)
 		if place <= RANKING.Places then
 			table.insert(top, { Owner = colony.Owner, Mass = colony.Mass })
 		end
+		if colony.Team > 0 then
+			teams[colony.Team] += colony.Mass
+		end
 	end
-	local king, kingX, kingZ = world.Colonies[self.King], 0, 0
+	local king, kingX, kingZ = world.Colonies[arena.King], 0, 0
 	if king then
 		kingX, kingZ = Body.center(king)
 	end
 	for _, session in PlayerService.Sessions do
-		if session.Ready then
+		local contender = session.Contender
+		if session.Ready and contender.Arena == arena.Index and (only == nil or only == session) then
 			local ranking = RankingCodec.encode({
-				Place = placeOf[session.Contender.Owner] or 0,
+				Place = placeOf[contender.Owner] or 0,
 				Total = #order,
-				King = self.King,
+				King = arena.King,
 				KingX = kingX,
 				KingZ = kingZ,
+				Teams = teams,
+				Allies = alliesOf(arena, contender),
 				Top = top,
 			})
 			PlayerService:Tell(session, "Ranking", ranking)
@@ -103,11 +115,34 @@ function ContestService.Update(self: any)
 	end
 end
 
+local function orderOf(arena: Arena): { Colony }
+	local order: { Colony } = {}
+	for _, colony in arena.World.Colonies do
+		table.insert(order, colony)
+	end
+	table.sort(order, isAhead)
+	return order
+end
+
+function ContestService.Update(_self: any, arena: Arena)
+	local order = orderOf(arena)
+	crown(arena, order[1])
+	feature(arena, order[1])
+	for place, colony in order do
+		colony.BestPlace = if colony.BestPlace == 0 then place else math.min(colony.BestPlace, place)
+	end
+	send(arena, order)
+end
+
 function ContestService.Init(self: any)
-	SimulationService.Ticked:Connect(function()
-		if world.Tick % UPDATE_TICKS == 0 then
-			self:Update()
+	SimulationService.Ticked:Connect(function(arena: Arena)
+		if arena.World.Tick % UPDATE_TICKS == 0 then
+			self:Update(arena)
 		end
+	end)
+	PlayerService.SessionEntered:Connect(function(session: PlayerService.Session)
+		local arena = SimulationService:Of(session)
+		send(arena, orderOf(arena), session)
 	end)
 end
 

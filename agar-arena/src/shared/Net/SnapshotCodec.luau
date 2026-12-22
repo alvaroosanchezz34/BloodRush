@@ -12,6 +12,8 @@
 	  u8  number of cells of this client; they are always in the first part
 	  u8  number of other cells in this part
 	  u16 who the camera follows: this client, or the player it is watching; 0 for nobody
+	  u8  arena (position of its mode in Config.Modes): the last snapshots of the one that a
+	      player has just left can arrive after the first ones of the next
 
 	  own body, if there is one    (exact, for prediction)
 	    u8 slot of the next piece, u8 ticks until it can throw, u8 ticks of protection
@@ -25,7 +27,7 @@ local Body = require(script.Parent.Parent.Simulation.Body)
 local CellMath = require(script.Parent.Parent.Simulation.CellMath)
 local Position = require(script.Parent.Position)
 
-local HEADER_BYTES = 10
+local HEADER_BYTES = 11
 local BODY_BYTES = 3
 local PIECE_BYTES = 23
 local OTHER_BYTES = 8
@@ -48,6 +50,7 @@ export type OwnState = {
 }
 
 export type Snapshot = {
+	Arena: number,
 	Tick: number,
 	InputLead: number?,
 	Part: number,
@@ -113,6 +116,7 @@ end
 
 -- `others` are the visible cells of everybody else. Returns one or more packets.
 function SnapshotCodec.encode(
+	arena: number,
 	tick: number,
 	inputLead: number?,
 	followed: number,
@@ -137,6 +141,7 @@ function SnapshotCodec.encode(
 		buffer.writeu8(packet, 6, ownHere)
 		buffer.writeu8(packet, 7, count)
 		buffer.writeu16(packet, 8, followed)
+		buffer.writeu8(packet, 10, arena)
 
 		local offset = HEADER_BYTES
 		if own and ownHere > 0 then
@@ -180,6 +185,7 @@ function SnapshotCodec.decode(packet: buffer): Snapshot
 	end
 	local lead, part = buffer.readi8(packet, 4), buffer.readu8(packet, 5)
 	return {
+		Arena = buffer.readu8(packet, 10),
 		Tick = tick,
 		InputLead = if lead == NO_LEAD then nil else lead,
 		Part = bit32.rshift(part, 4),

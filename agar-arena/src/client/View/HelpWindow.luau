@@ -1,7 +1,7 @@
 --!strict
 --[[
 	HelpWindow
-	The whole game in eight lines, each with a picture.
+	The whole game in a few lines, each with a picture.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,7 +16,7 @@ local say = require(script.Parent.say)
 local WIDTH = 660
 local ROW_HEIGHT = 52
 local ICON_SIZE = 40
-local CELL_COLOR = Config.Theme.Cells[2]
+local CELL_COLOR = Config.Paints[2].Color
 
 local LINES: { { Text: string, Draw: (parent: GuiObject, color: Color3) -> () } } = {
 	{ Text = "HelpGrow", Draw = Pictures.eat },
@@ -27,6 +27,7 @@ local LINES: { { Text: string, Draw: (parent: GuiObject, color: Color3) -> () } 
 	{ Text = "HelpWhirlpool", Draw = Pictures.whirlpool },
 	{ Text = "HelpKing", Draw = Pictures.crown },
 	{ Text = "HelpWild", Draw = Pictures.wild },
+	{ Text = "HelpLooks", Draw = Pictures.dressed },
 }
 
 local HelpWindow = {}

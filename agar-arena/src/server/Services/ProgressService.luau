@@ -3,10 +3,13 @@
 	ProgressService
 	The progress and the choices of each player: it reads them when they arrive, applies
 	them, and saves the changes from time to time, when they leave and when the server
-	closes (see LifeService). Profile explains how nothing gets lost.
+	closes (see LifeService). Profile explains how nothing gets lost, and Economy has the
+	rules about what is earned and bought.
 
-	WorldEvent "Profile", Choices.Profile   to its player, when something has changed
-	SaveChoice (client -> server): name, value   a skin, a colour or a setting
+	WorldEvent messages, to its player:
+	  "Profile", Choices.Profile       when something has changed
+	  "Reward", { Source, Won, ... }   something has been given (see also EconomyService)
+	SaveChoice (client -> server): name, value   a cosmetic or a setting
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
@@ -14,12 +17,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Calendar = require(Shared.Economy.Calendar)
 local Choices = require(Shared.Progress.Choices)
 local Levels = require(Shared.Progress.Levels)
 local RateLimiter = require(Shared.Util.RateLimiter)
 local Signal = require(Shared.Util.Signal)
 local Remotes = Shared.Remotes
 
+local Economy = require(script.Parent.Parent.Progress.Economy)
 local Profile = require(script.Parent.Parent.Progress.Profile)
 local Stores = require(script.Parent.Parent.Progress.Stores)
 local PlayerService = require(script.Parent.PlayerService)
@@ -30,8 +35,9 @@ type Session = PlayerService.Session
 type Entry = {
 	Profile: Profile.Profile,
 	Loading: boolean,
-	Loaded: boolean, -- the data store has answered
-	FreeColor: number, -- the one that the player has without choosing any
+	FreePaint: number, -- the one that the player has without choosing any
+	Gifts: { Economy.Won }, -- given and not told yet, because the client was not ready
+	SaveAt: number, -- when it has to be saved at the latest
 }
 
 local PROGRESS = Config.Progress
@@ -44,10 +50,12 @@ local saving: { [number]: boolean } = {} -- by user: a save has not finished yet
 local leaving: { [number]: number } = {} -- by user: visits that have ended and are not saved yet
 local unfinished = 0 -- saves that have been asked for
 local store: DataStore?
+local today = 0 -- the last day in which everybody was put up to date
 
 local ProgressService = {
 	Priority = 15,
 	NewBest = Signal.new(), -- (userId, mass) somebody has beaten their own best mass
+	Settled = Signal.new(), -- (session) their profile is known and up to date
 }
 
 local function keyOf(userId: number): string
@@ -60,11 +68,25 @@ local function refresh(session: Session)
 	if entry == nil or entry.Loading then
 		return
 	end
-	local view = entry.Profile:View(entry.Loaded and Stores.Available)
-	local contender = session.Contender
-	local color = if view.Color ~= 0 then view.Color else entry.FreeColor
-	RosterService:SetLook(contender, color, Choices.skinIndex(view.Skin) or 1)
+	local view = table.clone(entry.Profile:View())
+	view.Saved = entry.Profile.Known and Stores.Available
+	RosterService:SetOutfit(session.Contender, Choices.outfit(view.Look, entry.FreePaint))
 	PlayerService:Tell(session, "Profile", view)
+	if session.Ready and #entry.Gifts > 0 then
+		PlayerService:Tell(session, "Reward", { Source = "Settle", Won = entry.Gifts })
+		entry.Gifts = {}
+	end
+end
+
+ProgressService.Refresh = function(_self: any, session: Session)
+	refresh(session)
+end
+
+local function settle(session: Session, entry: Entry)
+	local won = Economy.settle(entry.Profile, os.time())
+	table.move(won, 1, #won, #entry.Gifts + 1, entry.Gifts)
+	refresh(session)
+	ProgressService.Settled:Fire(session)
 end
 
 local function load(session: Session)
@@ -82,20 +104,24 @@ local function load(session: Session)
 		end)
 		if ok then
 			entry.Profile:Load(raw)
-			entry.Loaded = true
 		end
 	end
+	entry.Profile.Known = entry.Profile.Known or not Stores.Available
 	entry.Loading = false
-	refresh(session)
+	settle(session, entry)
 end
 
-local function write(session: Session, entry: Entry)
+-- Returns whether everything is saved.
+local function write(session: Session, entry: Entry): boolean
 	local current, userId = store, session.Player.UserId
 	while saving[userId] do
 		task.wait(0.2)
 	end
-	if current == nil or not Stores.Available or not entry.Profile:HasChanges() then
-		return
+	entry.SaveAt = os.clock() + PROGRESS.AutosaveSeconds
+	if current == nil or not Stores.Available then
+		return false
+	elseif not entry.Profile:HasChanges() then
+		return true
 	end
 	saving[userId] = true
 	local changes = entry.Profile:BeginSave()
@@ -104,29 +130,54 @@ local function write(session: Session, entry: Entry)
 			return Profile.merge(Profile.read(old), changes), { userId }
 		end)
 	end)
+	local wasKnown = entry.Profile.Known
 	entry.Profile:EndSave(ok, raw)
-	entry.Loaded = entry.Loaded or ok
 	saving[userId] = nil
-end
-
-local function save(session: Session, entry: Entry)
-	unfinished += 1
-	write(session, entry)
-	unfinished -= 1
-end
-
--- Adds a finished life. Returns the experience earned and whether it is a personal best.
-function ProgressService.AddLife(_self: any, session: Session, life: Levels.Life): (number, boolean)
-	local entry = entries[session]
-	if entry == nil then
-		return 0, false
+	if ok and not wasKnown and entries[session] == entry then
+		settle(session, entry)
 	end
-	local earned, record = entry.Profile:AddLife(life)
-	if entry.Profile:View(true).BestMass == math.round(life.BestMass) then
-		ProgressService.NewBest:Fire(session.Player.UserId, math.round(life.BestMass))
+	return ok
+end
+
+local function save(session: Session, entry: Entry): boolean
+	unfinished += 1
+	local ok = write(session, entry)
+	unfinished -= 1
+	return ok
+end
+
+-- The profile of a player, once it is known; nil before that.
+function ProgressService.Of(_self: any, session: Session): Profile.Profile?
+	local entry = entries[session]
+	return if entry and not entry.Loading then entry.Profile else nil
+end
+
+-- Saves a player now and waits for it. Returns whether it worked.
+function ProgressService.Save(_self: any, session: Session): boolean
+	local entry = entries[session]
+	return entry ~= nil and save(session, entry)
+end
+
+-- Something important has changed: it is saved in a few seconds, together with whatever
+-- else happens until then.
+function ProgressService.SaveSoon(_self: any, session: Session)
+	local entry = entries[session]
+	if entry then
+		entry.SaveAt = math.min(entry.SaveAt, os.clock() + PROGRESS.SoonSeconds)
+	end
+end
+
+-- Adds a finished life.
+function ProgressService.AddLife(_self: any, session: Session, life: Levels.Life): Economy.Outcome
+	local entry = entries[session]
+	local before = entry.Profile:View().BestMass
+	local outcome = Economy.finishLife(entry.Profile, life, os.time())
+	local best = entry.Profile:View().BestMass
+	if best > before then
+		ProgressService.NewBest:Fire(session.Player.UserId, best)
 	end
 	refresh(session)
-	return earned, record
+	return outcome
 end
 
 function ProgressService.Init(_self: any)
@@ -137,8 +188,9 @@ function ProgressService.Init(_self: any)
 		entries[session] = {
 			Profile = Profile.new(),
 			Loading = true,
-			Loaded = false,
-			FreeColor = session.Contender.ColorIndex,
+			FreePaint = session.Contender.Outfit.Paint,
+			Gifts = {},
+			SaveAt = os.clock() + PROGRESS.AutosaveSeconds,
 		}
 		load(session)
 	end)
@@ -171,15 +223,11 @@ function ProgressService.Init(_self: any)
 	end)
 end
 
-local function saveAll()
+-- Saves everybody and waits until it is done, because the server is about to close.
+function ProgressService.Close(_self: any)
 	for session, entry in entries do
 		task.spawn(save, session, entry)
 	end
-end
-
--- Saves everybody and waits until it is done, because the server is about to close.
-function ProgressService.Close(_self: any)
-	saveAll()
 	local start = os.clock()
 	while unfinished > 0 and os.clock() - start < CLOSE_SECONDS do
 		task.wait(0.1)
@@ -187,9 +235,20 @@ function ProgressService.Close(_self: any)
 end
 
 function ProgressService.Start(_self: any)
+	today = Calendar.period("Day", os.time())
 	while true do
-		task.wait(PROGRESS.AutosaveSeconds)
-		saveAll()
+		task.wait(1)
+		local day = Calendar.period("Day", os.time())
+		for session, entry in entries do
+			if os.clock() >= entry.SaveAt then
+				entry.SaveAt = math.huge -- until it has been saved
+				task.spawn(save, session, entry)
+			end
+			if day ~= today and not entry.Loading then
+				settle(session, entry) -- the season may have ended
+			end
+		end
+		today = day
 	end
 end
 

@@ -12,22 +12,17 @@ local checkQuiet, start = play.quiet, play.start
 return function(test)
 	local sandbox = Engine.new():Sandbox()
 	local Config = sandbox:Require("Shared/Config")
+	local Levels = sandbox:Require("Shared/Progress/Levels")
 	local Profile = sandbox:Require("Server/Progress/Profile")
+	local Economy = sandbox:Require("Server/Progress/Economy")
 
 	local PROGRESS = Config.Progress
 	local STORE, RECORDS = PROGRESS.StoreName, PROGRESS.RecordsName
+	local COUNTERS = { "Experience", "BestMass", "Absorbed", "KingSeconds", "Lives", "Wins", "TeamWins", "Sparks" }
 
 	local function life(fields: { [string]: number }?): any
-		local made = {
-			BestMass = 0,
-			Pellets = 0,
-			Players = 0,
-			Wild = 0,
-			Seconds = 0,
-			KingSeconds = 0,
-			Dethroned = 0,
-			BestPlace = 0,
-		}
+		local made = Levels.emptyLife(1)
+		made.Seconds = 1
 		for name, value in fields or {} do
 			made[name] = value
 		end
@@ -44,26 +39,62 @@ return function(test)
 			{},
 			{ Experience = "many", Lives = -3, BestMass = 0 / 0, Skin = 5, Color = 99, Settings = 7 },
 			{ Skin = "Gone", Color = 1.5, Settings = { Music = 1000, Names = "yes", Other = 3 } },
+			{ Look = { Skin = "Violet", Paint = 3, Hat = "Gone", Trail = {}, Burst = "Classic" } },
+			{ Look = { Skin = "" }, Owned = { "Royal", Royal = 1 }, Stock = { Ticket = "5", [3] = 2 }, Luck = 8 },
+			{ Gift = { Day = "today" }, Day = 5, Week = { Counts = {} }, Month = { Period = 0 / 0, Premium = true } },
 		}
-		for _, raw in garbage do
+		for index, raw in garbage do
 			local profile = Profile.new()
 			profile:Load(raw)
-			local view = profile:View(true)
-			for _, name in { "Experience", "BestMass", "Absorbed", "KingSeconds", "Lives", "Color" } do
-				check.equal(view[name], 0, name)
+			local view = profile:View()
+			for _, name in COUNTERS do
+				check.equal(view[name], 0, `{name} in {index}`)
 			end
-			check.equal(view.Skin, "Classic")
+			check.equal(view.Look.Skin, "Classic", `skin in {index}`)
+			for _, kind in { "Paint", "Hat", "Trail", "Burst" } do
+				check.equal(view.Look[kind], "", `{kind} in {index}`)
+			end
 			for _, setting in Config.Settings do
 				check.equal(view.Settings[setting.Name], setting.Default, setting.Name)
 			end
 			check.equal(view.Settings.Other, nil)
+			check.equal(next(view.Owned), nil, `things owned in {index}`)
+			check.equal(next(view.Stock), nil, `stock in {index}`)
+			check.equal(view.Gift.Day, 0)
+			for _, term in { view.Day, view.Week, view.Month } do
+				check.equal(term.Period, 0, `period in {index}`)
+				check.equal(term.Premium, false)
+			end
 		end
+	end)
+
+	test("what the first version saved is still there", function()
 		local profile = Profile.new()
-		profile:Load({ Experience = 90, Skin = "Ring", Color = 3, Settings = { Music = 20 } })
-		check.equal(profile:View(true).Experience, 90)
-		check.equal(profile:View(true).Skin, "Ring")
-		check.equal(profile:View(true).Color, 3)
-		check.equal(profile:View(true).Settings.Music, 20)
+		profile:Load({
+			Version = 1,
+			Experience = 90,
+			BestMass = 640,
+			Absorbed = 12,
+			KingSeconds = 30,
+			Lives = 7,
+			Skin = "Ring",
+			Color = 3,
+			Settings = { Music = 20 },
+		})
+		local view = profile:View()
+		check.equal(view.Experience, 90)
+		check.equal(view.BestMass, 640)
+		check.equal(view.Absorbed, 12)
+		check.equal(view.Lives, 7)
+		check.equal(view.Look.Skin, "Ring")
+		check.equal(view.Look.Paint, "Amber", "the third colour")
+		check.equal(view.Settings.Music, 20)
+		check.equal(view.Sparks, 0)
+		-- And it is written with the shape of this one.
+		local saved = Profile.merge(Profile.read({ Skin = "Ring", Color = 3 }), {})
+		check.equal(saved.Look.Skin, "Ring")
+		check.equal(saved.Skin, nil)
+		check.equal(saved.Version, 2)
 	end)
 
 	-- Does what a data store does with a profile.
@@ -73,19 +104,23 @@ return function(test)
 		profile:EndSave(works, if works then result else nil)
 		return result
 	end
+	local function addLife(profile: any, fields: { [string]: number }): any
+		return Economy.finishLife(profile, life(fields), Engine.DATE)
+	end
 
 	test("each save only adds what is new", function()
 		local profile, stored = Profile.new(), nil
 		profile:Load(nil)
-		profile:AddLife(life({ BestMass = 500, Players = 2, Wild = 1, Seconds = 30 }))
-		local experience = profile:View(true).Experience
-		check.that(experience > 0, "the life is worth nothing")
+		addLife(profile, { BestMass = 500, Players = 2, Wild = 1, Seconds = 30 })
+		local experience, sparks = profile:View().Experience, profile:View().Sparks
+		check.that(experience > 0 and sparks > 0, "the life is worth nothing")
 		stored = save(profile, stored, true)
 		check.equal(stored.Experience, experience)
+		check.equal(stored.Sparks, sparks)
 		check.equal(stored.Absorbed, 3)
 		check.equal(profile:HasChanges(), false)
-		check.equal(profile:View(true).Experience, experience, "the view after saving")
-		profile:AddLife(life({ BestMass = 100 }))
+		check.equal(profile:View().Experience, experience, "the view after saving")
+		addLife(profile, { BestMass = 100 })
 		stored = save(profile, stored, true)
 		check.equal(stored.Lives, 2)
 		check.equal(stored.BestMass, 500, "the best mass is not lost")
@@ -95,44 +130,85 @@ return function(test)
 		local profile = Profile.new()
 		profile:Load({ Experience = 100, Lives = 1 })
 		check.equal(profile:Choose("Music", 10), true)
-		profile:AddLife(life({ Players = 1 }))
+		addLife(profile, { Players = 1 })
 		save(profile, nil, false)
 		check.equal(profile:HasChanges(), true)
-		check.equal(profile:View(true).Settings.Music, 10)
+		check.equal(profile:View().Settings.Music, 10)
 		-- Changed again while a save is on its way, which then fails.
 		profile:BeginSave()
 		profile:Choose("Music", 90)
-		profile:AddLife(life({ Players = 1 }))
-		check.equal(profile:View(true).Lives, 3, "the view in the middle of a save")
+		profile:Choose("Paint", "Violet")
+		addLife(profile, { Players = 1 })
+		check.equal(profile:View().Lives, 3, "the view in the middle of a save")
 		profile:EndSave(false, nil)
-		check.equal(profile:View(true).Settings.Music, 90, "the last choice wins")
+		check.equal(profile:View().Settings.Music, 90, "the last choice wins")
 		local stored = save(profile, { Experience = 100, Lives = 1 }, true)
 		check.equal(stored.Lives, 3)
 		check.equal(stored.Settings.Music, 90)
+		check.equal(stored.Look.Paint, "Violet")
 	end)
 
 	test("two servers that save the same player at once do not erase each other", function()
 		local first, second = Profile.new(), Profile.new()
-		local stored: any = { Experience = 1000, Lives = 10, BestMass = 700 }
+		local month = 2027 * 12
+		local stored: any = {
+			Experience = 1000,
+			Lives = 10,
+			BestMass = 700,
+			LevelPaid = 100, -- so that only the lives count
+			Sparks = 500,
+			Stock = { Ticket = 2 },
+			Month = { Period = month, Points = 100 },
+		}
 		first:Load(stored)
 		second:Load(stored)
-		first:AddLife(life({ BestMass = 900, Players = 5 }))
-		second:AddLife(life({ BestMass = 800, Players = 3 }))
-		local earned = first:View(true).Experience + second:View(true).Experience - 2000
+		addLife(first, { BestMass = 900, Players = 5 })
+		addLife(second, { BestMass = 800, Players = 3 })
+		local earned = first:View().Experience + second:View().Experience - 2000
+		local sparks = first:View().Sparks + second:View().Sparks - 500
+		-- One of them spends while the other one receives.
+		check.that(Economy.openChest(first, "BronzeChest", math.random), "the chest did not open")
+		second:Change({ Stock = { Ticket = 3 }, Owned = { Royal = true } })
 		stored = save(first, stored, true)
 		stored = save(second, stored, true)
 		check.equal(stored.Lives, 12)
 		check.equal(stored.Absorbed, 8)
 		check.equal(stored.BestMass, 900)
 		check.equal(stored.Experience, 1000 + earned)
+		check.equal(stored.Sparks, sparks - Config.Shop.Chests[1].Price)
+		check.equal(stored.Stock.Ticket, 5)
+		check.equal(stored.Owned.Royal, true)
+		check.equal(play.count(stored.Owned), 2, "what both of them gave")
+		check.that(stored.Month.Points >= 100 + earned, "points of both")
+	end)
+
+	test("of two periods only the last one counts, whoever is saved first", function()
+		for _, order in { { 1, 2 }, { 2, 1 } } do
+			local changes = {
+				{ Day = { Period = 50, Counts = { Pellets = 10, BestMass = 300 }, Done = { ["1"] = true } } },
+				{ Day = { Period = 51, Counts = { Pellets = 4, BestMass = 200 }, Bought = { ["2"] = true } } },
+			}
+			local stored = Profile.read(nil)
+			for _, index in order do
+				stored = Profile.read(Profile.merge(stored, changes[index]))
+			end
+			check.equal(stored.Day.Period, 51)
+			check.equal(stored.Day.Counts.Pellets, 4)
+			check.equal(stored.Day.Done["1"], nil)
+			check.equal(stored.Day.Bought["2"], true)
+			-- And inside the same one, everything is added up except for the biggest mass.
+			stored = Profile.merge(stored, { Day = { Period = 51, Counts = { Pellets = 6, BestMass = 150 } } })
+			check.equal(stored.Day.Counts.Pellets, 10)
+			check.equal(stored.Day.Counts.BestMass, 200)
+		end
 	end)
 
 	test("only a bigger mass is a personal best, and the first life is not one", function()
 		local profile = Profile.new()
 		profile:Load(nil)
-		check.equal((select(2, profile:AddLife(life({ BestMass = 300 })))), false, "the first life")
-		check.equal((select(2, profile:AddLife(life({ BestMass = 250 })))), false, "a smaller one")
-		check.equal((select(2, profile:AddLife(life({ BestMass = 301 })))), true, "a bigger one")
+		check.equal(addLife(profile, { BestMass = 300 }).Record, false, "the first life")
+		check.equal(addLife(profile, { BestMass = 250 }).Record, false, "a smaller one")
+		check.equal(addLife(profile, { BestMass = 301 }).Record, true, "a bigger one")
 	end)
 
 	-- In a real server
@@ -161,12 +237,13 @@ return function(test)
 		local engine, server, ana = start({ Data = data, Pellets = 0 }, { {} })
 		check.equal(profileOf(ana).Saved, true)
 		live(engine, server, ana, 400)
-		ana:Require("Client/Controllers/ProfileController"):Choose("Color", 4)
-		ana:Require("Client/Controllers/ProfileController"):Choose("Skin", "Ring")
-		ana:Require("Client/Controllers/ProfileController"):Choose("Music", 0)
+		local profiles = ana:Require("Client/Controllers/ProfileController")
+		profiles:Choose("Paint", "Violet")
+		profiles:Choose("Skin", "Ring")
+		profiles:Choose("Music", 0)
 		engine:Run(1)
-		check.equal(play.contender(server, ana).ColorIndex, 4, "colour for the others")
-		check.equal(play.contender(server, ana).Skin, 2, "skin for the others")
+		check.equal(play.contender(server, ana).Outfit.Paint, 4, "colour for the others")
+		check.equal(play.contender(server, ana).Outfit.Skin, 2, "skin for the others")
 		engine:Leave(ana)
 		engine:Run(1)
 		local saved = stored(data, 1)
@@ -178,11 +255,12 @@ return function(test)
 		local another, _, again = start({ Data = data, Pellets = 0 }, { {} })
 		local view = profileOf(again)
 		check.equal(view.Experience, saved.Experience)
-		check.equal(view.Color, 4)
-		check.equal(view.Skin, "Ring")
+		check.equal(view.Sparks, saved.Sparks)
+		check.equal(view.Look.Paint, "Violet")
+		check.equal(view.Look.Skin, "Ring")
 		check.equal(view.Settings.Music, 0)
-		check.equal(play.world(again).Me.ColorIndex, 4)
-		check.equal(play.world(again).Me.Skin, 2)
+		check.equal(play.world(again).Me.Outfit.Paint, 4)
+		check.equal(play.world(again).Me.Outfit.Skin, 2)
 		checkQuiet(another)
 	end)
 
@@ -238,6 +316,7 @@ return function(test)
 		play.warned(server, "loading 1 failed")
 		check.equal(profileOf(ana).Saved, false)
 		check.equal(play.canvas(ana).Menu.Notice.Text, Config.Text.en.NotSaved)
+		check.equal(next(profileOf(ana).Stock), nil, "nobody knows whether they are new")
 		data.Failures = 0
 		live(engine, server, ana, 300)
 		engine:Leave(ana)
@@ -294,7 +373,16 @@ return function(test)
 		play.join(engine, ana, cheater)
 		local remote = cheater:Find("Shared/Remotes/SaveChoice")
 		for _, choice in
-			{ { "Skin", "Royal" }, { "Color", 1e9 }, { "Experience", 1e9 }, { "Music", 0 / 0 }, { "BestMass", 12000 } }
+			{
+				{ "Skin", "Royal" },
+				{ "Paint", "Gold" },
+				{ "Hat", "Classic" },
+				{ "Trail", "" },
+				{ "Experience", 1e9 },
+				{ "Sparks", 1e9 },
+				{ "Music", 0 / 0 },
+				{ "BestMass", 12000 },
+			}
 		do
 			remote:FireServer(table.unpack(choice))
 			remote:FireServer(choice[1], { choice[2] })
@@ -302,10 +390,14 @@ return function(test)
 		end
 		remote:FireServer()
 		engine:Run(1)
-		check.equal(play.contender(server, cheater).Skin, 1)
+		local outfit = play.contender(server, cheater).Outfit
+		check.equal(outfit.Skin, 1)
+		check.equal(outfit.Hat, 0)
 		local view = profileOf(cheater)
 		check.equal(view.Experience, 0)
-		check.equal(view.Skin, "Classic")
+		check.equal(view.Sparks, Config.Shop.Welcome[1].Count)
+		check.equal(view.Look.Skin, "Classic")
+		check.equal(view.Look.Paint, "")
 		check.equal(view.Settings.Music, 50)
 		-- And a flood of requests does not become a flood of anything else.
 		local answers = 0
@@ -313,7 +405,7 @@ return function(test)
 			answers += if kind == "Profile" then 1 else 0
 		end)
 		for index = 1, 500 do
-			remote:FireServer("Color", index % 5)
+			remote:FireServer("Paint", Config.Paints[index % 5 + 1].Id)
 		end
 		engine:Run(1)
 		check.that(answers <= 20, `{answers} answers`)
@@ -324,14 +416,19 @@ return function(test)
 		local engine, server, ana = start({ Pellets = 0 }, { {} })
 		local profiles = ana:Require("Client/Controllers/ProfileController")
 		profiles:Choose("Skin", "Galaxy")
-		check.equal(profiles.Profile.Skin, "Classic", "one that is not unlocked")
-		-- This client believes that it has a lot of experience.
+		check.equal(profiles.Profile.Look.Skin, "Classic", "one that is not unlocked")
+		-- This client believes that it has everything.
 		profiles.Profile.Experience = 1e6
-		profiles:Choose("Skin", "Galaxy")
-		check.equal(profiles.Profile.Skin, "Galaxy")
-		engine:Run(1)
-		check.equal(profiles.Profile.Skin, "Classic")
-		check.equal(play.contender(server, ana).Skin, 1)
+		profiles.Profile.Owned.Royal = true
+		for _, skin in { "Galaxy", "Royal" } do
+			profiles:Choose("Skin", skin)
+			check.equal(profiles.Profile.Look.Skin, skin)
+			engine:Run(1)
+			check.equal(profiles.Profile.Look.Skin, "Classic")
+			check.equal(play.contender(server, ana).Outfit.Skin, 1)
+			profiles.Profile.Experience = 1e6
+			profiles.Profile.Owned.Royal = true
+		end
 		checkQuiet(engine)
 	end)
 

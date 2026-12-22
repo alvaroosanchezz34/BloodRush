@@ -57,6 +57,7 @@ return function(test)
 	test("everyone ends up with the same food as the server, also who arrives late", function()
 		local engine, server, ana, beto = start({}, { { Ping = 0.05 }, { Ping = 0.25, Jitter = 0.08, Loss = 0.1 } })
 		play.join(engine, ana, beto)
+		play.put(server, ana, { -300, 0, 20 })
 		play.put(server, beto, { 300, 0, 400 })
 		local stops = { play.hunt(ana), play.hunt(beto) }
 		local release = beto:Hold(KeyCode.W)
@@ -465,7 +466,7 @@ return function(test)
 			colors[part.Color:ToHex()] = true
 			local closest = math.huge
 			for _, client in { ana, beto } do
-				local color = Theme.Cells[play.contender(server, client).ColorIndex]
+				local color = play.tint(server, ana, client)
 				closest = math.min(closest, math.abs(Theme.Thrown:Lerp(color, 0.5).R - part.Color.R))
 			end
 			check.that(closest < 0.01, "a colour that is of nobody")

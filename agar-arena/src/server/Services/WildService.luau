@@ -1,19 +1,25 @@
 --!strict
 --[[
 	WildService
-	Keeps enough wild cells in the arena (Config.Bots). One that is left over when players
-	arrive does not vanish in front of anybody: it goes away the next time it is absorbed.
+	Keeps enough wild cells in each arena (Population in Config.Modes; Config.Bots says how
+	they are). One that is left over when players arrive does not vanish in front of
+	anybody: it goes away the next time it is absorbed.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Choices = require(Shared.Progress.Choices)
+local Items = require(Shared.Progress.Items)
 
 local WildBrain = require(script.Parent.Parent.World.WildBrain)
 local PlayerService = require(script.Parent.PlayerService)
 local RosterService = require(script.Parent.RosterService)
+local RoundService = require(script.Parent.RoundService)
 local SimulationService = require(script.Parent.SimulationService)
+
+type Arena = SimulationService.Arena
 
 local BOTS = Config.Bots
 local TICK_RATE = Config.Net.TickRate
@@ -21,9 +27,8 @@ local CHECK_TICKS = 15
 
 type Wild = { Contender: RosterService.Contender, SpawnTick: number }
 
-local world = SimulationService.World
 local generator = Random.new()
-local creatures: { Wild } = {}
+local herds: { { Wild } } = {} -- by arena
 
 local WildService = {
 	Priority = 60,
@@ -37,9 +42,9 @@ local function between(range: { Min: number, Max: number }): number
 	return range.Min + (range.Max - range.Min) * random()
 end
 
-local function freeName(): string
+local function freeName(arena: Arena): string
 	local used: { [string]: boolean } = {}
-	for _, contender in RosterService.Contenders do
+	for _, contender in RosterService:In(arena.Index) do
 		used[contender.Name] = true
 	end
 	local names = BOTS.Names
@@ -53,39 +58,87 @@ local function freeName(): string
 	return names[first + 1]
 end
 
--- Any skin that players unlock with their level: the others are trophies.
-local function randomSkin(): number
-	local skins: { number } = {}
-	for index, skin in Config.Skins do
-		if skin.Unlock.Kind == "Level" then
-			table.insert(skins, index)
-		end
+-- What the wild cells can wear: the simplest things that come in chests or with the level,
+-- so that the best ones are only seen on players.
+local wardrobe: { [string]: { number } } = {}
+for _, kind in Items.KINDS do
+	wardrobe[kind] = {}
+end
+for _, item in Items.All do
+	local from = item.Unlock.Kind
+	if (from == "Level" or from == "Chest") and item.Rarity <= BOTS.BestRarity then
+		table.insert(wardrobe[item.Kind], item.Index)
 	end
-	return skins[math.floor(random() * #skins) + 1]
 end
 
-local function check()
-	local players = PlayerService:Count()
-	local wanted = math.clamp(BOTS.Total - players, 0, Config.Game.MaxPlayers - players)
-	while #creatures < wanted do
-		-- The first ones appear little by little, not all at once.
-		local delay = random() * BOTS.RespawnSeconds.Min * TICK_RATE
-		table.insert(creatures, {
-			Contender = RosterService:Add(freeName(), 0, randomSkin()),
-			SpawnTick = world.Tick + math.round(delay),
-		})
+local function dress(contender: RosterService.Contender)
+	local outfit = table.clone(contender.Outfit)
+	for kind, share in BOTS.Wears :: { [string]: number } do
+		local options = wardrobe[kind]
+		if random() < share then
+			(outfit :: any)[kind] = options[math.floor(random() * #options) + 1]
+		end
 	end
-	for index = #creatures, 1, -1 do
-		local creature = creatures[index]
-		local owner = creature.Contender.Owner
+	RosterService:SetOutfit(contender, outfit :: Choices.Outfit)
+end
+
+-- How many wild cells there have to be in the arena or in each one of its teams.
+local function wantedIn(arena: Arena, team: number): number
+	local rules = arena.Ground.Rules
+	local players = 0
+	for _, session in PlayerService.Sessions do
+		if session.Contender.Arena == arena.Index and session.Contender.Team == team then
+			players += 1
+		end
+	end
+	local size = rules.Population
+	if rules.Teams > 0 then
+		size = math.ceil(rules.Population / rules.Teams)
+	end
+	return math.max(size - players, 0)
+end
+
+local function countIn(herd: { Wild }, team: number): number
+	local count = 0
+	for _, wild in herd do
+		if wild.Contender.Team == team then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function spawn(arena: Arena, wild: Wild)
+	local contender = wild.Contender
+	-- As big as the players at the start, or a little more: from one to another they differ.
+	local mass = arena.Ground.Rules.StartMass * between(BOTS.StartMass)
+	arena.World:AddColony(contender.Owner, math.round(mass), contender.Team)
+	arena.Pilots[contender.Owner] = WildBrain.new(arena.World, contender.Owner, random) :: any
+end
+
+-- Adds the ones that are missing and takes out those that are left over. With `isStart`
+-- all of them appear at once; otherwise, little by little.
+local function check(arena: Arena, isStart: boolean)
+	local herd, world, now = herds[arena.Index], arena.World, arena.World.Tick
+	local teams = arena.Ground.Rules.Teams
+	for team = math.min(teams, 1), teams do
+		for _ = countIn(herd, team) + 1, wantedIn(arena, team) do
+			local contender = RosterService:Add(freeName(arena), 0, arena.Index)
+			dress(contender)
+			local delay = random() * BOTS.RespawnSeconds.Min * TICK_RATE
+			table.insert(herd, { Contender = contender, SpawnTick = now + math.round(delay) })
+		end
+	end
+	for index = #herd, 1, -1 do
+		local wild = herd[index]
+		local owner, team = wild.Contender.Owner, wild.Contender.Team
 		if world.Colonies[owner] == nil then
-			if #creatures > wanted then
-				table.remove(creatures, index)
+			if countIn(herd, team) > wantedIn(arena, team) then
+				table.remove(herd, index)
 				world:Forget(owner)
-				RosterService:Remove(creature.Contender)
-			elseif world.Tick >= creature.SpawnTick then
-				world:AddColony(owner, math.round(between(BOTS.StartMass)))
-				SimulationService.Pilots[owner] = WildBrain.new(world, owner, random) :: any
+				RosterService:Remove(wild.Contender)
+			elseif isStart or (arena.Refill and now >= wild.SpawnTick) then
+				spawn(arena, wild)
 			end
 		end
 	end
@@ -95,15 +148,24 @@ function WildService.Init(_self: any)
 	if not BOTS.Enabled then
 		return
 	end
-	SimulationService.Ticked:Connect(function()
-		if world.Tick % CHECK_TICKS == 1 then
-			check()
+	for _, arena in SimulationService.Arenas do
+		herds[arena.Index] = {}
+	end
+	-- Whoever arrives at an arena where there was nobody finds it full.
+	for _, signal in { SimulationService.Woken, RoundService.Started } do
+		signal:Connect(function(arena: Arena)
+			check(arena, true)
+		end)
+	end
+	SimulationService.Ticked:Connect(function(arena: Arena)
+		if arena.World.Tick % CHECK_TICKS == 1 then
+			check(arena, false)
 		end
 	end)
-	SimulationService.ColonyLost:Connect(function(death: any)
-		for _, creature in creatures do
-			if creature.Contender.Owner == death.Colony.Owner then
-				creature.SpawnTick = world.Tick + math.round(between(BOTS.RespawnSeconds) * TICK_RATE)
+	SimulationService.ColonyLost:Connect(function(arena: Arena, death: any)
+		for _, wild in herds[arena.Index] do
+			if wild.Contender.Owner == death.Colony.Owner then
+				wild.SpawnTick = arena.World.Tick + math.round(between(BOTS.RespawnSeconds) * TICK_RATE)
 			end
 		end
 	end)

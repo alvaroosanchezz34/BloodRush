@@ -22,7 +22,7 @@ local Whirlpools = require(Shared.Simulation.Whirlpools)
 local ArenaWorld = require(script.Parent.ArenaWorld)
 
 local BOTS = Config.Bots
-local ARENA_RADIUS = Config.Arena.Radius
+local TICK_RATE = Config.Net.TickRate
 local CRYSTAL_RADIUS = Config.Hazards.Crystals.Radius
 local WHIRLPOOL_RADIUS = Config.Hazards.Whirlpools.Radius
 
@@ -30,11 +30,12 @@ local ALARM_GAP = 42 -- studs from the edge of a danger at which it starts to ru
 local CRYSTAL_GAP = 16 -- distance that the big ones keep from a crystal
 local WHIRLPOOL_MASS = 150 -- the smaller ones can cross a whirlpool
 local BORDER_GAP = 70
+local FORESIGHT = 3 * TICK_RATE -- ticks ahead at which it looks at a border that is closing in
 local FOOD_GAP = 45 -- studs from its edge at which it looks for food
 local SURE = 1.12 -- how much more than the minimum it wants to weigh before attacking
 local STRIDE = 90 -- studs ahead at which it points when it is not going to a fixed place
 local GIVING = 0.12 -- chance to throw mass, each time that it thinks and has more than enough
-local CONFIDENCE = BOTS.ThinkTicks / (BOTS.CarelessSeconds * Config.Net.TickRate) -- caution lost each time
+local CONFIDENCE = BOTS.ThinkTicks / (BOTS.CarelessSeconds * TICK_RATE) -- caution lost each time
 
 local WildBrain = {}
 WildBrain.__index = WildBrain
@@ -126,11 +127,13 @@ end
 -- instead of staying in a corner.
 function WildBrain._avoidBorder(self: WildBrain, x: number, z: number, radius: number)
 	local fromCenter = math.sqrt(x * x + z * z)
-	local toBorder = ARENA_RADIUS - fromCenter - radius
-	if toBorder >= BORDER_GAP or fromCenter < 1 then
+	local border = self._world.Ground:RadiusAt(self._world.Tick + FORESIGHT)
+	local toBorder = border - fromCenter - radius
+	local gap = math.min(BORDER_GAP, border / 3) -- in a tiny arena there is no way to be far from it
+	if toBorder >= gap or fromCenter < 1 then
 		return
 	end
-	local closeness = 1 - toBorder / BORDER_GAP
+	local closeness = math.min(1 - toBorder / gap, 2)
 	local normalX, normalZ = x / fromCenter, z / fromCenter
 	local outwards = self._pushX * normalX + self._pushZ * normalZ
 	if outwards > 0 then
@@ -163,8 +166,8 @@ function WildBrain._avoidPlaces(
 		end
 	end
 	if mass > WHIRLPOOL_MASS then
-		for index = 1, Whirlpools.COUNT do
-			local whirlpoolX, whirlpoolZ = Whirlpools.place(index, world.Tick)
+		for index = 1, Whirlpools.count(world.Ground) do
+			local whirlpoolX, whirlpoolZ = Whirlpools.place(world.Ground, index, world.Tick)
 			local reach = 0.6 * WHIRLPOOL_RADIUS
 			self:_goRound(whirlpoolX - x, whirlpoolZ - z, reach, reach, 1.3, toX, toZ)
 		end
@@ -174,6 +177,7 @@ end
 -- Looks at the other cells. Returns how much danger there is, from 0, and the best prey.
 function WildBrain._look(
 	self: WildBrain,
+	own: ArenaWorld.Colony,
 	x: number,
 	z: number,
 	sight: number,
@@ -182,7 +186,7 @@ function WildBrain._look(
 ): (number, ArenaWorld.Cell?)
 	local danger, prey, best = 0, nil :: ArenaWorld.Cell?, 0
 	for _, cell in self._world.Cells do
-		if cell.Owner ~= self._owner and not cell.Shielded then
+		if not ArenaWorld.areAllies(cell, own) and not cell.Shielded then
 			local dx, dz = cell.X - x, cell.Z - z
 			local distance = math.sqrt(dx * dx + dz * dz)
 			if distance - cell.Radius < sight then
@@ -241,7 +245,7 @@ end
 
 function WildBrain._wander(self: WildBrain, x: number, z: number)
 	if (self._wanderX - x) ^ 2 + (self._wanderZ - z) ^ 2 < 60 ^ 2 or self._random() < 0.01 then
-		local distance = 0.85 * ARENA_RADIUS * math.sqrt(self._random())
+		local distance = 0.85 * self._world.Ground:RadiusAt(self._world.Tick + FORESIGHT) * math.sqrt(self._random())
 		local angle = 2 * math.pi * self._random()
 		self._wanderX, self._wanderZ = distance * math.cos(angle), distance * math.sin(angle)
 	end
@@ -258,7 +262,7 @@ function WildBrain._think(self: WildBrain, colony: ArenaWorld.Colony)
 
 	self._caution = math.max(self._caution - CONFIDENCE, 0)
 	self._pushX, self._pushZ = 0, 0
-	local danger, prey = self:_look(x, z, viewHeight * BOTS.Sight, biggest, smallest)
+	local danger, prey = self:_look(colony, x, z, viewHeight * BOTS.Sight, biggest, smallest)
 	local hungry = colony.Mass <= self._ambition
 	if danger > 0 then
 		self._x, self._z = x + self._pushX, z + self._pushZ

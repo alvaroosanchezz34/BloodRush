@@ -11,8 +11,10 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Fader = require(script.Parent.Parent.View.Fader)
 local MinimapView = require(script.Parent.Parent.View.MinimapView)
 local RankingView = require(script.Parent.Parent.View.RankingView)
+local Wear = require(script.Parent.Parent.View.Wear)
 local CameraController = require(script.Parent.CameraController)
 local InputController = require(script.Parent.InputController)
+local NewsController = require(script.Parent.NewsController)
 local RankingController = require(script.Parent.RankingController)
 local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
@@ -21,7 +23,7 @@ local THEME = Config.Theme
 local FADE_SECONDS = 0.35
 local MAP_SECONDS = 0.05 -- between two updates of the map
 local MAP_SIZE = 156
-local TOUCH_MAP_SIZE = 112
+local TOUCH_MAP_SIZE, TOUCH_MAP_LEFT = 112, 14
 local SHORT_SCREEN = 560 -- below this height the ranking has fewer places
 local SHORT_PLACES = 5
 
@@ -44,7 +46,7 @@ local function entryOf(place: number, owner: number, mass: number?): RankingView
 		Place = place,
 		Name = if contender then contender.Name else "?",
 		Mass = mass,
-		Color = if contender then THEME.Cells[contender.ColorIndex] else THEME.Ui.MutedText,
+		Color = if contender then Wear.tint(contender) else THEME.Ui.MutedText,
 		IsKing = owner == RankingController.Ranking.King,
 		IsMe = WorldController.Me ~= nil and owner == WorldController.Me.Owner,
 		IsWild = contender ~= nil and contender.UserId == 0,
@@ -69,9 +71,11 @@ end
 local function arrange()
 	if InputController.UsesTouch then
 		-- The thumbs cover the lower corners.
-		minimap:Place(Vector2.zero, UDim2.fromOffset(14, 66), TOUCH_MAP_SIZE)
+		minimap:Place(Vector2.zero, UDim2.fromOffset(TOUCH_MAP_LEFT, 66), TOUCH_MAP_SIZE)
+		NewsController:SetSides(TOUCH_MAP_LEFT + TOUCH_MAP_SIZE, RankingView.SIDE)
 	else
 		minimap:Place(Vector2.one, UDim2.new(1, -18, 1, -18), MAP_SIZE)
+		NewsController:SetSides(0, RankingView.SIDE)
 	end
 	showRanking()
 end
@@ -111,6 +115,7 @@ function ContestController.Update(self: any, dt: number)
 	self._kingZ += (state.KingZ - self._kingZ) * 0.15
 	local me = WorldController.Me
 	minimap:Show({
+		Ground = WorldController.Ground,
 		Tick = WorldController.DrawTick,
 		CameraX = CameraController.X,
 		CameraZ = CameraController.Z,
@@ -118,7 +123,9 @@ function ContestController.Update(self: any, dt: number)
 		HalfHeight = CameraController.HalfHeight,
 		King = if state.King ~= 0 then { X = self._kingX, Z = self._kingZ } else nil,
 		Own = WorldController.OwnCells :: any,
-		OwnColor = if me then THEME.Cells[me.ColorIndex] else THEME.Ui.Text,
+		OwnColor = if me and me.Team == 0 then Wear.tint(me) else THEME.Ui.Text,
+		Allies = state.Allies,
+		AllyColor = if me and me.Team > 0 then THEME.Teams[me.Team] else THEME.Ui.Text,
 	})
 end
 

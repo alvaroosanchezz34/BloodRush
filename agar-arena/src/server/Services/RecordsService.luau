@@ -1,7 +1,8 @@
 --!strict
 --[[
 	RecordsService
-	The biggest cells ever, in all the servers. Each player appears once, with their best.
+	The biggest cells ever, in all the servers. Each player appears once, with their best in
+	the modes that count for it (Ranked in Config.Modes).
 
 	WorldEvent "Records", { Available: boolean, List: { { Name: string, Mass: number } } }
 ]]
@@ -74,7 +75,7 @@ local function refresh()
 		table.insert(list, { Name = names[userIds[index]] or "?", Mass = entry.value })
 	end
 	current = { Available = true, List = list }
-	PlayerService:Announce("Records", current)
+	PlayerService:Announce(nil, "Records", current)
 end
 
 local function submit(userId: number, mass: number)

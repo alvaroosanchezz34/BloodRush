@@ -97,7 +97,7 @@ function RecordsWindow.new(parent: Instance): RecordsWindow
 		places[index].Name.TextColor3 = if index == 1 then COLORS.Gold else COLORS.Text
 	end
 	local own: { Row } = {}
-	for index = 1, 5 do
+	for index = 1, 6 do
 		own[index] = newRow(window.Content, index, RIGHT_LEFT, RIGHT_WIDTH, 36)
 		own[index].Name.TextColor3 = COLORS.MutedText
 		own[index].Value.TextSize = 18
@@ -113,16 +113,17 @@ function RecordsWindow.new(parent: Instance): RecordsWindow
 				row.Frame.Visible = record ~= nil
 				if record then
 					row.Name.Text = `{index}.  {record.Name}`
-					row.Value.Text = tostring(record.Mass)
+					row.Value.Text = Ui.number(record.Mass)
 				end
 			end
 			local level = Levels.of(profile.Experience)
 			for index, figure in
 				{
-					{ say("BestMass"), tostring(math.round(profile.BestMass)) },
-					{ say("Lives"), tostring(profile.Lives) },
-					{ say("TotalAbsorbed"), tostring(profile.Absorbed) },
+					{ say("BestMass"), Ui.number(profile.BestMass) },
+					{ say("Lives"), Ui.number(profile.Lives) },
+					{ say("TotalAbsorbed"), Ui.number(profile.Absorbed) },
 					{ say("TotalKingTime"), Ui.duration(profile.KingSeconds) },
+					{ say("RoundsWon"), tostring(profile.Wins + profile.TeamWins) },
 					{ say("LevelReached"), tostring(level) },
 				}
 			do

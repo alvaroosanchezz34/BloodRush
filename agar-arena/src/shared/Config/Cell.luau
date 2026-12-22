@@ -45,7 +45,6 @@ return {
 
 	-- Dividing in two halves. One of them is launched forwards.
 	Split = {
-		MaxPieces = 8, -- cells that a player can have at once
 		MinMass = 40, -- that a cell needs to divide
 		LaunchDistance = 42, -- studs that the launched half travels...
 		LaunchPerRadius = 3, -- ...plus this many times its radius

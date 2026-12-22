@@ -1,12 +1,14 @@
 --!strict
 --[[
 	ArenaWorld
-	The authoritative state of the arena: every cell, pellet and crystal as plain numbers,
+	The authoritative state of an arena: every cell, pellet and crystal as plain numbers,
 	advanced one fixed tick at a time. It decides who eats, who is absorbed and what the
 	dangers do. It knows nothing about players, remotes or instances, which keeps it cheap
-	(no physics, nothing replicated by the engine) and testable outside Roblox.
+	(no physics, nothing replicated by the engine) and testable outside Roblox. The server
+	has one for each mode (see Ground).
 
-	Everybody in the arena is a colony: the cells of one owner, whoever controls them.
+	Everybody in the arena is a colony: the cells of one owner, whoever controls them. The
+	colonies of the same team cannot absorb each other.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +22,7 @@ local CellId = require(Shared.Simulation.CellId)
 local CellMath = require(Shared.Simulation.CellMath)
 local Crystals = require(Shared.Simulation.Crystals)
 local FoodField = require(Shared.Simulation.FoodField)
+local Ground = require(Shared.Simulation.Ground)
 local Intent = require(Shared.Simulation.Intent)
 local Pellets = require(Shared.Simulation.Pellets)
 local Whirlpools = require(Shared.Simulation.Whirlpools)
@@ -36,18 +39,20 @@ local SHIELD_TICKS = CELL.Spawn.ShieldSeconds * TICK_RATE
 local REGROW_TICKS = CRYSTALS.RegrowSeconds * TICK_RATE
 local SPOUT_TICKS = math.ceil(TICK_RATE / WHIRLPOOLS.SpoutsPerSecond)
 local MAX_DRAINED = 20 * THROWN.Mass -- what a whirlpool can keep before throwing it
-local THROW_LIMIT = Config.Arena.Radius - Config.Food.BorderMargin
+local TRIM_TICKS = 10 -- between two looks at what the border has passed over
 local TURN = 2 * math.pi
 
 export type Cell = Body.Piece & {
 	Id: number,
 	Owner: number,
+	Team: number,
 	Shielded: boolean,
 	Gone: boolean?, -- absorbed during this tick
 }
 
 export type Colony = Body.Body & {
 	Owner: number,
+	Team: number, -- 0 when it is for itself
 	Mass: number, -- of all its cells
 	Intent: Intent.Intent, -- for the next tick; replaced on every one
 	ShieldTick: number, -- nobody can absorb it before this tick, nor can it absorb anybody
@@ -74,12 +79,14 @@ ArenaWorld.__index = ArenaWorld
 
 export type ArenaWorld = typeof(setmetatable(
 	{} :: {
+		Ground: Ground.Ground,
 		Tick: number,
 		Colonies: { [number]: Colony }, -- by owner
 		Cells: { Cell }, -- of all of them, from the biggest to the smallest
 		Food: FoodField.FoodField,
 		Crystals: Crystals.Crystals,
 		_random: () -> number,
+		_crystals: number, -- how many of them this arena has
 		_observer: Body.Observer,
 		_acting: number, -- owner of the colony that is moving
 		_nextSlots: { [number]: number }, -- by owner, so that a new life uses other ids
@@ -98,14 +105,16 @@ export type ArenaWorld = typeof(setmetatable(
 local covered: { number } = {} -- pellets under a cell; reused in every search
 
 -- `random` returns a number from 0 to 1.
-function ArenaWorld.new(random: () -> number): ArenaWorld
+function ArenaWorld.new(ground: Ground.Ground, random: () -> number): ArenaWorld
 	local self = setmetatable({
+		Ground = ground,
 		Tick = 0,
 		Colonies = {},
 		Cells = {},
 		Food = FoodField.new(),
 		Crystals = Crystals.new(),
 		_random = random,
+		_crystals = math.min(ground.Rules.Crystals, Crystals.COUNT),
 		_observer = nil :: any,
 		_acting = 0,
 		_nextSlots = {},
@@ -115,8 +124,8 @@ function ArenaWorld.new(random: () -> number): ArenaWorld
 		_flying = {},
 		_lastThrown = Config.Food.Count,
 		_regrowTicks = table.create(Crystals.COUNT, 0),
-		_drained = table.create(Whirlpools.COUNT, 0),
-		_spoutTicks = table.create(Whirlpools.COUNT, 0),
+		_drained = table.create(Whirlpools.MAX, 0),
+		_spoutTicks = table.create(Whirlpools.MAX, 0),
 	}, ArenaWorld)
 	self._observer = {
 		Thrown = function(piece: Body.Piece, fromX: number, fromZ: number, x: number, z: number)
@@ -132,13 +141,38 @@ function ArenaWorld.new(random: () -> number): ArenaWorld
 			self._drained[whirlpool] = math.min(self._drained[whirlpool] + mass, MAX_DRAINED)
 		end,
 	}
-	for pellet = 1, Config.Food.Count do
-		self.Food:Place(pellet, SpawnPlanner.forPellet(self.Food, random))
-	end
-	for index = 1, Crystals.COUNT do
-		self.Crystals:Place(index, SpawnPlanner.forCrystal(self :: any, index, random))
-	end
+	self:_fill()
 	return self
+end
+
+-- Puts the food and the crystals in an empty arena.
+function ArenaWorld._fill(self: ArenaWorld)
+	local rules = self.Ground.Rules
+	for pellet = 1, Config.Food.Count do
+		if Pellets.isUsed(pellet, rules.Food) then
+			self.Food:Place(pellet, SpawnPlanner.forPellet(self.Food, rules.Radius, self._random))
+		end
+	end
+	for index = 1, self._crystals do
+		self.Crystals:Place(index, SpawnPlanner.forCrystal(self :: any, index, self._random))
+	end
+end
+
+-- Leaves the arena as if it was new, with nobody in it. What had happened is forgotten.
+function ArenaWorld.Reset(self: ArenaWorld)
+	for owner in self.Colonies do
+		self:RemoveColony(owner)
+	end
+	self.Food:Clear()
+	self.Crystals:Clear()
+	table.clear(self._events)
+	table.clear(self._deaths)
+	table.clear(self._flights)
+	table.clear(self._flying)
+	for index in self._drained do
+		self._drained[index] = 0
+	end
+	self:_fill()
 end
 
 function ArenaWorld._tell(self: ArenaWorld, kind: string, fields: { [string]: any })
@@ -150,14 +184,20 @@ end
 
 -- Colonies --------------------------------------------------------------------
 
+-- True when they belong to the same owner or to the same team.
+function ArenaWorld.areAllies(a: { Owner: number, Team: number }, b: { Owner: number, Team: number }): boolean
+	return a.Owner == b.Owner or (a.Team ~= 0 and a.Team == b.Team)
+end
+
 -- Puts a new colony in a safe place, with a single cell.
-function ArenaWorld.AddColony(self: ArenaWorld, owner: number, mass: number): Colony
+function ArenaWorld.AddColony(self: ArenaWorld, owner: number, mass: number, team: number?): Colony
 	local x, z = SpawnPlanner.forCell(self :: any, CellMath.radius(mass), self._random)
 	local colony: Colony = {
 		Pieces = {},
 		NextSlot = self._nextSlots[owner] or 0,
 		ThrowTick = 0,
 		Owner = owner,
+		Team = team or 0,
 		Mass = mass,
 		Intent = { X = x, Z = z, Actions = 0 },
 		ShieldTick = self.Tick + SHIELD_TICKS,
@@ -209,6 +249,7 @@ function ArenaWorld._gather(self: ArenaWorld)
 			local cell = piece :: any
 			cell.Id = CellId.of(owner, piece.Slot)
 			cell.Owner = owner
+			cell.Team = colony.Team
 			cell.Shielded = shielded
 			table.insert(cells, cell)
 			mass += piece.Mass
@@ -253,9 +294,10 @@ function ArenaWorld._throw(
 	if #self._flights >= THROWN.Max / 2 then
 		return -- too much mass in the air; nobody will miss it
 	end
+	local limit = self.Ground:RadiusAt(self.Tick) - Config.Food.BorderMargin
 	local far = math.sqrt(x * x + z * z)
-	if far > THROW_LIMIT then
-		x, z = x * THROW_LIMIT / far, z * THROW_LIMIT / far
+	if far > limit then
+		x, z = x * limit / far, z * limit / far
 	end
 	x, z = Position.quantize(x, z)
 	local pellet = self:_takeThrown()
@@ -280,7 +322,7 @@ function ArenaWorld._throwAt(self: ArenaWorld, cellId: number, fromX: number, fr
 	local dx, dz = x - fromX, z - fromZ
 	local length = math.max(math.sqrt(dx * dx + dz * dz), 1e-3)
 	local first, hit = math.huge, 0
-	for index = 1, Crystals.COUNT do
+	for index = 1, self._crystals do
 		if self.Crystals:IsStanding(index) then
 			local crystalX, crystalZ = self.Crystals:At(index, self.Tick)
 			crystalX -= fromX
@@ -330,7 +372,7 @@ function ArenaWorld._push(self: ArenaWorld, throw: EventCodec.Event)
 	local x, z = crystals:Destination(index)
 	x += dx / length * CRYSTALS.PushDistance
 	z += dz / length * CRYSTALS.PushDistance
-	local limit = Config.Arena.Radius - CRYSTALS.Radius
+	local limit = self.Ground:RadiusAt(self.Tick) - CRYSTALS.Radius
 	local far = math.sqrt(x * x + z * z)
 	if far > limit then
 		x, z = x * limit / far, z * limit / far
@@ -356,12 +398,12 @@ function ArenaWorld._shatter(self: ArenaWorld, cell: Cell, index: number)
 	local colony = self.Colonies[cell.Owner]
 	local shared = cell.Mass * CRYSTALS.ShardShare
 	local affordable = math.floor(shared / CELL.StartMass) -- no shard is smaller than a new cell
-	local count = math.min(CRYSTALS.Shards, CELL.Split.MaxPieces - #colony.Pieces, affordable)
+	local count = math.min(CRYSTALS.Shards, self.Ground.Rules.MaxPieces - #colony.Pieces, affordable)
 	if count < 1 then
 		return
 	end
 	Body.setMass(cell, cell.Mass - shared)
-	cell.MergeTick = self.Tick + CellMath.mergeTicks(cell.Radius)
+	cell.MergeTick = self.Tick + CellMath.mergeTicks(cell.Radius, self.Ground.Rules.Merge)
 	local start = TURN * self._random()
 	for shard = 1, count do
 		local angle = start + TURN * shard / count
@@ -372,7 +414,7 @@ end
 
 function ArenaWorld._updateCrystals(self: ArenaWorld)
 	local broken = false
-	for index = 1, Crystals.COUNT do
+	for index = 1, self._crystals do
 		if self.Crystals:IsStanding(index) then
 			local x, z = self.Crystals:At(index, self.Tick)
 			for _, cell in self.Cells do
@@ -403,9 +445,29 @@ function ArenaWorld._spout(self: ArenaWorld)
 		if drained >= THROWN.Mass and self.Tick >= self._spoutTicks[index] then
 			self._drained[index] -= THROWN.Mass
 			self._spoutTicks[index] = self.Tick + SPOUT_TICKS
-			local x, z = Whirlpools.place(index, self.Tick)
+			local x, z = Whirlpools.place(self.Ground, index, self.Tick)
 			local near = WHIRLPOOLS.Radius + WHIRLPOOLS.SpoutGap
 			self:_scatter(x, z, near, near + 40)
+		end
+	end
+end
+
+-- A border that closes in takes away the food that is left outside and the crystals that it
+-- touches, for good. The clients do the same with their food, so nobody has to tell them.
+function ArenaWorld._trim(self: ArenaWorld)
+	local radius = self.Ground:RadiusAt(self.Tick)
+	if radius == self.Ground.Rules.Radius or self.Tick % TRIM_TICKS ~= 0 then
+		return
+	end
+	self.Food:Trim(radius)
+	for index = 1, self._crystals do
+		if self.Crystals:IsStanding(index) then
+			local x, z = self.Crystals:Destination(index)
+			if math.sqrt(x * x + z * z) + CRYSTALS.Radius > radius then
+				self.Crystals:Break(index)
+				self._regrowTicks[index] = math.huge
+				self:_tell("Break", { Crystal = index, CellId = 0 })
+			end
 		end
 	end
 end
@@ -436,7 +498,7 @@ function ArenaWorld._absorb(self: ArenaWorld)
 			for other = index + 1, count do
 				local prey = cells[other]
 				local dx = prey.X - eater.X
-				if dx < eater.Radius and -dx < eater.Radius and prey.Owner ~= eater.Owner then
+				if dx < eater.Radius and -dx < eater.Radius and not ArenaWorld.areAllies(eater, prey) then
 					local dz = prey.Z - eater.Z
 					local reach = CellMath.reach(eater.Radius, prey.Radius)
 					if
@@ -460,7 +522,7 @@ end
 -- Gives every cell the pellets whose centre is under it. The smallest goes first, so a big
 -- cell never takes the food of one that is over it.
 function ArenaWorld._feed(self: ArenaWorld)
-	local food = self.Food
+	local food, radius = self.Food, self.Ground:RadiusAt(self.Tick)
 	for index = #self.Cells, 1, -1 do
 		local cell = self.Cells[index]
 		local count = food:Find(cell.X, cell.Z, cell.Radius, covered)
@@ -473,7 +535,7 @@ function ArenaWorld._feed(self: ArenaWorld)
 				if Pellets.isThrown(pellet) then
 					self:_tell("Eaten", { Pellet = pellet, CellId = cell.Id })
 				else
-					local x, z = SpawnPlanner.forPellet(food, self._random)
+					local x, z = SpawnPlanner.forPellet(food, radius, self._random)
 					food:Place(pellet, x, z)
 					self:_tell("Bite", { Pellet = pellet, CellId = cell.Id, X = x, Z = z })
 				end
@@ -486,14 +548,15 @@ end
 
 -- The clock -------------------------------------------------------------------
 
--- Advances the arena one tick with the current intent of each colony.
-function ArenaWorld.Step(self: ArenaWorld)
-	self.Tick += 1
+-- Advances the arena to `tick`, or to the next one, with the current intent of each colony.
+function ArenaWorld.Step(self: ArenaWorld, tick: number?)
+	self.Tick = tick or self.Tick + 1
 	for owner, colony in self.Colonies do
 		self._acting = owner
-		Body.step(colony, self.Tick, colony.Intent, self._observer)
+		Body.step(colony, self.Tick, colony.Intent, self.Ground, self._observer)
 	end
 	self:_gather()
+	self:_trim()
 	self:_updateCrystals()
 	self:_absorb()
 	self:_land()

@@ -17,6 +17,7 @@ local Pellets = require(Shared.Simulation.Pellets)
 
 local Canvas = require(script.Parent.Parent.View.Canvas)
 local Parts = require(script.Parent.Parent.View.Parts)
+local Wear = require(script.Parent.Parent.View.Wear)
 local popIn = require(script.Parent.Parent.View.popIn)
 local CameraController = require(script.Parent.CameraController)
 local CellViewController = require(script.Parent.CellViewController)
@@ -151,7 +152,7 @@ end
 
 local function onFlightStarted(flight: FoodController.Flight)
 	local thrower = WorldController.Contenders[CellId.owner(flight.CellId)]
-	local color = if thrower then THEME.Thrown:Lerp(THEME.Cells[thrower.ColorIndex], OWN_TINT) else THEME.Thrown
+	local color = if thrower then THEME.Thrown:Lerp(Wear.tint(thrower), OWN_TINT) else THEME.Thrown
 	flying[flight] = takePart(color, Config.Food.Thrown.Radius)
 end
 
@@ -164,6 +165,24 @@ local function onFlightEnded(flight: FoodController.Flight)
 		end
 		release(part)
 	end
+end
+
+-- What was there is not there any more: everything is drawn again from the start.
+local function clear()
+	for pellet, part in shown do
+		forget(pellet)
+		release(part)
+	end
+	for _, bite in bites do
+		release(bite.Part)
+	end
+	for _, part in flying do
+		release(part)
+	end
+	for _, known in { bites, flying, tints } :: { any } do
+		table.clear(known)
+	end
+	left, right, top, bottom = 0, -1, 0, -1
 end
 
 local function updateRange()
@@ -250,6 +269,7 @@ end
 
 function FoodViewController.Init(_self: any)
 	folder.Parent = Workspace
+	FoodController.Cleared:Connect(clear)
 	FoodController.PelletPlaced:Connect(onPelletPlaced)
 	FoodController.PelletEaten:Connect(onPelletEaten)
 	FoodController.FlightStarted:Connect(onFlightStarted)
@@ -257,18 +277,18 @@ function FoodViewController.Init(_self: any)
 end
 
 function FoodViewController.Update(_self: any, dt: number)
+	canvas:Begin(CameraController)
 	if EventController.Ready then
-		canvas:Begin(CameraController)
 		updateRange()
 		animateAppearing(dt)
 		animateBites(dt)
 		animateFlights()
-		for part, place in destinations do
-			canvas:Move(part, place)
-		end
-		table.clear(destinations)
-		canvas:Flush()
 	end
+	for part, place in destinations do
+		canvas:Move(part, place)
+	end
+	table.clear(destinations)
+	canvas:Flush()
 end
 
 return FoodViewController

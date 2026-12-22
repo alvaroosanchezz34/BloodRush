@@ -16,6 +16,7 @@ return function(test)
 	local complete = Engine.new({ Pellets = 0 }):Sandbox()
 	local Config = calm:Require("Shared/Config")
 	local BOTS = Config.Bots
+	local POPULATION = Config.Modes[1].Population
 	local TICK_RATE = Config.Net.TickRate
 	local EDGE = Config.Arena.Radius - 40
 
@@ -27,7 +28,7 @@ return function(test)
 		other: { number }?,
 		character: { Caution: number?, Ambition: number?, Courage: number? }?
 	): (any, any, any, (ticks: number) -> ())
-		local world = machine:Require("Server/World/ArenaWorld").new(random)
+		local world = play.newWorld(machine, random)
 		for pellet = 1, machine:Require("Shared/Config").Food.Count do
 			world.Food:Place(pellet, -EDGE, pellet * 10)
 		end
@@ -197,7 +198,7 @@ return function(test)
 		check.that(cautious > 15, `the cautious one goes {cautious} studs away`)
 		check.that(careless < cautious / 2, `the careless one goes {careless} studs away`)
 
-		local world = calm:Require("Server/World/ArenaWorld").new(random)
+		local world = play.newWorld(calm, random)
 		local brain = calm:Require("Server/World/WildBrain").new(world, 1, random)
 		world:AddColony(1, 100)
 		brain._caution = 1
@@ -212,7 +213,7 @@ return function(test)
 	end)
 
 	test("each one has its own character", function()
-		local world = calm:Require("Server/World/ArenaWorld").new(random)
+		local world = play.newWorld(calm, random)
 		local small, big, brave, shy = 0, 0, 0, 0
 		for _ = 1, 400 do
 			local brain = calm:Require("Server/World/WildBrain").new(world, 1, random)
@@ -232,11 +233,11 @@ return function(test)
 
 	test("they keep the arena alive without anybody", function()
 		local sandbox = Engine.new():Sandbox()
-		local world = sandbox:Require("Server/World/ArenaWorld").new(random)
+		local world = play.newWorld(sandbox, random)
 		local WildBrain = sandbox:Require("Server/World/WildBrain")
 		local brains, deaths, biggest = {}, 0, 0
 		for _ = 1, 180 * TICK_RATE do
-			for owner = 1, BOTS.Total do
+			for owner = 1, POPULATION do
 				local colony = world.Colonies[owner]
 				if colony == nil then
 					colony = world:AddColony(owner, 20 + 100 * random())
@@ -270,36 +271,40 @@ return function(test)
 	test("they fill the arena and make room as players arrive", function()
 		local run, server = play.start({ Wild = true, Pellets = 0, Hazards = false }, { {} })
 		run:Run(5)
-		check.equal(#wildContenders(server), BOTS.Total - 1, "with one player")
+		check.equal(#wildContenders(server), POPULATION - 1, "with one player")
 		local names, playing = {}, 0
 		for _, contender in wildContenders(server) do
 			check.that(table.find(BOTS.Names, contender.Name), `{contender.Name} is not in the list`)
 			check.equal(names[contender.Name], nil, "repeated name")
 			names[contender.Name] = true
-			local skin = Config.Skins[contender.Skin]
-			check.equal(skin.Unlock.Kind, "Level", "it wears a trophy")
+			for kind, index in contender.Outfit do
+				local item = server:Require("Shared/Progress/Items").at(kind, index)
+				local from = item and item.Unlock.Kind
+				check.that(item == nil or from == "Level" or from == "Chest", `it wears a trophy: {item and item.Id}`)
+				check.that(item == nil or item.Rarity <= BOTS.BestRarity, `it wears something too good`)
+			end
 			playing += if play.serverWorld(server).Colonies[contender.Owner] then 1 else 0
 		end
 		-- Some of them may have been absorbed already.
-		check.that(playing > 0.8 * BOTS.Total, `only {playing} of them are in the arena`)
+		check.that(playing > 0.8 * POPULATION, `only {playing} of them are in the arena`)
 
 		for index = 1, 9 do
 			run:Join({ Name = `Guest{index}`, Fps = 20 })
 		end
 		run:Run(1)
 		-- They do not vanish: each one goes away the next time that it is absorbed.
-		check.between(#wildContenders(server), BOTS.Total - 6, BOTS.Total - 1, "just after nine more")
+		check.between(#wildContenders(server), POPULATION - 6, POPULATION - 1, "just after nine more")
 		local world = play.serverWorld(server)
 		for _, contender in wildContenders(server) do
 			world:RemoveColony(contender.Owner)
 		end
 		run:Run(2)
-		check.equal(#wildContenders(server), BOTS.Total - 10, "with ten players")
+		check.equal(#wildContenders(server), POPULATION - 10, "with ten players")
 		for index = 2, 9 do
 			run:Leave(run.Clients[index])
 		end
 		run:Run(12)
-		check.equal(#wildContenders(server), BOTS.Total - 2, "with two players")
+		check.equal(#wildContenders(server), POPULATION - 2, "with two players")
 		play.quiet(run)
 	end)
 

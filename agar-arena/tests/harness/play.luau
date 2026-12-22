@@ -70,13 +70,57 @@ function play.own(client: any): any
 	return cell
 end
 
-function play.serverWorld(server: any): any
-	return server:Require("Server/Services/SimulationService").World
+-- One of the arenas of the server, by its position in Config.Modes; the first one if
+-- nothing is said.
+function play.arena(server: any, index: number?): any
+	return server:Require("Server/Services/SimulationService").Arenas[index or 1]
+end
+
+function play.serverWorld(server: any, index: number?): any
+	return play.arena(server, index).World
 end
 
 -- The canvas with the whole interface of a client.
 function play.canvas(client: any): any
 	return client.Player.PlayerGui.Hud.Canvas
+end
+
+-- The names of the pieces of the interface that are on the screen of a client.
+function play.shown(client: any): { [string]: boolean }
+	local names = {}
+	for _, child in play.canvas(client):GetChildren() do
+		if child:IsA("GuiObject") and child.Visible then
+			names[child.Name] = true
+		end
+	end
+	return names
+end
+
+-- Opens a window from the menu. Returns it.
+function play.open(engine: any, client: any, name: string): any
+	client:Click(play.canvas(client).Menu[name])
+	engine:Run(0.6)
+	return play.canvas(client)[name]
+end
+
+-- The number that a text of the interface shows: "5,000" is 5000.
+function play.number(text: string): number
+	return tonumber((string.gsub(text, "%D", ""))) or error(`"{text}" is not a number`)
+end
+
+-- Waits until just after the server has decided who wears the crown: it will not change
+-- during the next second.
+function play.afterRanking(engine: any, server: any)
+	repeat
+		engine:Run(1 / 60)
+	until play.serverWorld(server).Tick % 30 == 1
+end
+
+-- What a data store has about a player who has been here before.
+function play.savedData(userId: number, progress: any): any
+	local data = Engine.newData()
+	data.Stores.Progress1 = { [`player_{userId}`] = progress }
+	return data
 end
 
 -- The folder with the parts of the biggest cell of a player, as a client draws it.
@@ -126,7 +170,22 @@ end
 
 function play.colony(server: any, client: any): any
 	local contender = play.contender(server, client)
-	return if contender then play.serverWorld(server).Colonies[contender.Owner] else nil
+	return if contender then play.serverWorld(server, contender.Arena).Colonies[contender.Owner] else nil
+end
+
+-- Changes some of what a player wears, by position in the list of each kind.
+function play.wear(server: any, client: any, changes: { [string]: number })
+	local contender = play.contender(server, client)
+	local outfit = table.clone(contender.Outfit)
+	for kind, index in changes do
+		outfit[kind] = index
+	end
+	server:Require("Server/Services/RosterService"):SetOutfit(contender, outfit)
+end
+
+-- The colour that stands for the player of `client` on the screen of `viewer`.
+function play.tint(server: any, viewer: any, client: any): any
+	return viewer:Require("Client/View/Wear").tint(play.contender(server, client))
 end
 
 -- Mass of a player for the server, or 0 when they have no cells.
@@ -141,6 +200,22 @@ function play.count(list: { [any]: any }): number
 		count += 1
 	end
 	return count
+end
+
+-- An arena without the rest of the server, with the rules of a mode or of the first one.
+function play.newWorld(machine: any, random: () -> number, mode: number?): any
+	local ground = machine:Require("Shared/Simulation/Ground").new(mode or 1)
+	return machine:Require("Server/World/ArenaWorld").new(ground, random)
+end
+
+-- The position of a mode in Config.Modes.
+function play.modeOf(machine: any, id: string): number
+	for index, mode in machine:Require("Shared/Config").Modes do
+		if mode.Id == id then
+			return index
+		end
+	end
+	error(`there is no mode {id}`)
 end
 
 -- Replaces the cells of a colony of `world` with others, without protection. Each one is
@@ -180,7 +255,7 @@ end
 function play.put(server: any, client: any, ...: { number })
 	local colony = play.colony(server, client)
 	check.that(colony, `{client.Player.Name} is not playing`)
-	play.arrange(server, play.serverWorld(server), colony, ...)
+	play.arrange(server, play.serverWorld(server, play.contender(server, client).Arena), colony, ...)
 end
 
 -- Moves the first cell of a player, without giving it a new id.
@@ -202,6 +277,17 @@ local function waitFor(engine: any, clients: { any }, ready: (client: any) -> bo
 	end
 end
 
+-- Closes whatever a client has just received, such as the welcome.
+function play.dismiss(engine: any, client: any)
+	local reward = play.canvas(client).Reward
+	while reward.Visible do
+		if reward.Stage.Continue.Visible then
+			client:Click(reward.Stage.Continue)
+		end
+		engine:Run(0.1)
+	end
+end
+
 -- Presses the button to play, in the menu or in the summary of the last life, and waits
 -- for the cells to appear. They stay still until a spec moves the cursor.
 function play.join(engine: any, ...: any)
@@ -210,6 +296,11 @@ function play.join(engine: any, ...: any)
 		return play.canvas(client).Menu.Visible or play.canvas(client).Summary.Visible
 	end)
 	for _, client in clients do
+		play.dismiss(engine, client)
+	end
+	for _, client in clients do
+		-- On a bad connection something can have arrived meanwhile.
+		play.dismiss(engine, client)
 		local canvas = play.canvas(client)
 		client:Click(if canvas.Menu.Visible then canvas.Menu.Play else canvas.Summary.PlayAgain)
 	end
@@ -327,6 +418,7 @@ end
 function play.measure(client: any, history: any): any
 	local controller = play.world(client)
 	local result = { Predicted = {}, WorstOwnSpeed = 0, WorstOtherSpeed = 0, Frames = 0 }
+	local others: { number } = {} -- the speed of the cells of others, each frame
 	local last: { [any]: any } = {}
 	client:OnFrame(function(dt: number)
 		result.Frames += 1
@@ -334,8 +426,12 @@ function play.measure(client: any, history: any): any
 			local before = last[cell]
 			if before then
 				local moved = math.sqrt((cell.X - before.X) ^ 2 + (cell.Z - before.Z) ^ 2)
+				local speed = moved / dt / play.TOP_SPEED
 				local key = if cell.IsOwn then "WorstOwnSpeed" else "WorstOtherSpeed"
-				result[key] = math.max(result[key], moved / dt / play.TOP_SPEED)
+				result[key] = math.max(result[key], speed)
+				if not cell.IsOwn then
+					table.insert(others, speed)
+				end
 			end
 			last[cell] = { X = cell.X, Z = cell.Z }
 		end
@@ -351,6 +447,11 @@ function play.measure(client: any, history: any): any
 			end
 		end
 	end)
+	-- The speed that the cells of others do not exceed in that share of the frames.
+	function result.OtherSpeed(share: number): number
+		table.sort(others)
+		return others[math.ceil(#others * share)]
+	end
 	-- Average and worst distance to the server, once it has simulated the same ticks.
 	function result.Error(): (number, number)
 		local total, worst, count = 0, 0, 0

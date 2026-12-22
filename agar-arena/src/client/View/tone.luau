@@ -6,7 +6,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local DARK = require(ReplicatedStorage.Shared.Config).Theme.Arena.Void
+local DARK = require(ReplicatedStorage.Shared.Config).Theme.Ui.Shade
 local LIGHT = Color3.new(1, 1, 1)
 
 -- `tone` goes from -1 (almost black) to 1 (white); 0 is the same colour.

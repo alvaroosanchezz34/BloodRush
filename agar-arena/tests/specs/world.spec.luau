@@ -16,7 +16,7 @@ return function(test)
 	-- Three kinds of arena, none of them with food: calm, only with crystals (that start
 	-- broken, so that each spec places its own) and with everything.
 	local calm = Engine.new({ Pellets = 0, Hazards = false }):Sandbox()
-	local glass = Engine.new({ Pellets = 0, Changes = { { "Hazards", "Orbits = %b{}", "Orbits = {}" } } }):Sandbox()
+	local glass = Engine.new({ Pellets = 0, Changes = { { "Modes", "Whirlpools = %d+", "Whirlpools = 0" } } }):Sandbox()
 	local complete = Engine.new({ Pellets = 0 }):Sandbox()
 
 	local Config = calm:Require("Shared/Config")
@@ -25,11 +25,12 @@ return function(test)
 	local Pellets = calm:Require("Shared/Simulation/Pellets")
 	local CELL, THROW, CRYSTALS = Config.Cell, Config.Cell.Throw, Config.Hazards.Crystals
 	local TICK_RATE = Config.Net.TickRate
+	local MAX_PIECES = Config.Modes[1].MaxPieces
 
 	local take = play.take
 
-	local function newWorld(machine: any?): any
-		return (machine or calm):Require("Server/World/ArenaWorld").new(random)
+	local function newWorld(machine: any?, mode: number?): any
+		return play.newWorld(machine or calm, random, mode)
 	end
 	local function add(world: any, owner: number, ...: { number }): any
 		return play.add(calm, world, owner, ...)
@@ -191,6 +192,32 @@ return function(test)
 		end
 		check.equal(#colony.Pieces, 2)
 		check.equal(#take(world, "Absorb"), 0)
+	end)
+
+	test("the members of a team never absorb each other, and the other teams do", function()
+		local world = newWorld()
+		local ArenaWorld = calm:Require("Server/World/ArenaWorld")
+		local function join(owner: number, team: number, place: { number }): any
+			local colony = world:AddColony(owner, CELL.StartMass, team)
+			play.arrange(calm, world, colony, place)
+			return colony
+		end
+		local big = join(1, 2, { 0, 0, 900 })
+		local mate = join(2, 2, { 5, 0, 50 })
+		local rival = join(3, 1, { -5, 0, 60 })
+		world:Step()
+		check.equal(world.Colonies[2], mate, "the one of the same team")
+		check.equal(world.Colonies[3], nil, "the one of another team")
+		check.near(big.Mass, 960, 0.1)
+		local deaths = world:TakeDeaths()
+		check.equal(#deaths, 1)
+		check.equal(deaths[1].Colony, rival)
+		for _, cell in world.Cells do
+			check.equal(cell.Team, 2)
+		end
+		-- Somebody without team is nobody's ally, not even of another one without team.
+		check.equal(ArenaWorld.areAllies({ Owner = 1, Team = 0 }, { Owner = 2, Team = 0 }), false)
+		check.equal(ArenaWorld.areAllies({ Owner = 1, Team = 1 }, { Owner = 1, Team = 1 }), true)
 	end)
 
 	test("each life uses other ids, and the ids of two colonies are never equal", function()
@@ -405,12 +432,12 @@ return function(test)
 	test("a player with all their cells only loses mass with a crystal", function()
 		local world = crystalWorld(0, 0)
 		local places = { { 0, 0, 900 } }
-		for index = 2, CELL.Split.MaxPieces do
+		for index = 2, MAX_PIECES do
 			places[index] = { 200 + index * 30, 0, 50 }
 		end
 		local colony = add(world, 1, table.unpack(places))
 		world:Step()
-		check.equal(#colony.Pieces, CELL.Split.MaxPieces)
+		check.equal(#colony.Pieces, MAX_PIECES)
 		check.equal(world.Crystals:IsStanding(1), false)
 		check.between(colony.Pieces[1].Mass, 700, 850)
 	end)
@@ -518,7 +545,7 @@ return function(test)
 		local thrown, before = 0, 0
 		for _ = 1, 20 * TICK_RATE do
 			-- It stays in the eye.
-			local x, z = Whirlpools.place(1, world.Tick + 1)
+			local x, z = Whirlpools.place(world.Ground, 1, world.Tick + 1)
 			local piece = colony.Pieces[1]
 			piece.X, piece.Z, piece.VX, piece.VZ = x, z, 0, 0
 			colony.Intent.X, colony.Intent.Z = x, z
@@ -545,15 +572,109 @@ return function(test)
 		check.that(thrown * Config.Food.Thrown.Mass <= lost, `it took {lost} and gave {thrown * 10}`)
 	end)
 
+	-- The arenas of the other modes
+
+	test("each arena has the crystals of its mode, and all of its food inside", function()
+		local open = Engine.new():Sandbox()
+		local Food = open:Require("Shared/Config").Food
+		local slots = open:Require("Shared/Simulation/Pellets").COUNT
+		for mode, rules in open:Require("Shared/Config").Modes do
+			local world = newWorld(open, mode)
+			local standing, food = 0, 0
+			for index = 1, world.Crystals.COUNT do
+				if world.Crystals:IsStanding(index) then
+					standing += 1
+					local x, z = world.Crystals:At(index, 0)
+					check.that(math.sqrt(x * x + z * z) + CRYSTALS.Radius < rules.Radius, `a crystal out of {rules.Id}`)
+				end
+			end
+			for pellet = 1, slots do
+				food += if world.Food:Has(pellet) then 1 else 0
+			end
+			check.equal(standing, rules.Crystals, `crystals of {rules.Id}`)
+			check.near(food, rules.Food * Food.Count, 3, `food of {rules.Id}`)
+		end
+	end)
+
+	test("a border that closes breaks for good the crystals that it touches", function()
+		local mode = play.modeOf(complete, "LastCell")
+		local rules = Config.Modes[mode]
+		local world = newWorld(complete, mode)
+		world.Ground.CloseTick = 0
+		local closing = rules.Round.Closing
+		local broken = 0
+		for _ = 1, closing.Seconds * TICK_RATE do
+			world:Step()
+			local radius = world.Ground:RadiusAt(world.Tick)
+			for _, event in world:TakeEvents() do
+				if event.Kind == "Break" then
+					broken += 1
+					check.equal(event.CellId, 0, "somebody is blamed")
+				end
+				check.that(event.Kind ~= "Grow", "it grows again")
+			end
+			for index = 1, world.Crystals.COUNT do
+				if world.Crystals:IsStanding(index) then
+					local x, z = world.Crystals:At(index, world.Tick)
+					check.that(math.sqrt(x * x + z * z) + CRYSTALS.Radius < radius + 2, "a crystal across the border")
+				end
+			end
+		end
+		check.that(broken >= rules.Crystals * 0.7, `only {broken} crystals are gone`)
+	end)
+
+	test("an arena that starts over is as if it was new", function()
+		local everything = Engine.new():Sandbox()
+		local open = everything:Require("Shared/Config")
+		local mode = play.modeOf(everything, "LastCell")
+		local world = newWorld(everything, mode)
+		local colony = play.add(everything, world, 1, { 0, 0, 3000 })
+		play.add(everything, world, 2, { 5, 0, 60 })
+		play.add(everything, world, 3, { 200, 0, 60 })
+		world.Ground.CloseTick = 0
+		colony.Intent = { X = 300, Z = 0, Actions = Intent.THROW }
+		for _ = 1, 100 * TICK_RATE do
+			everything:Require("Shared/Simulation/Body").setMass(colony.Pieces[1], 3000)
+			world:Step()
+		end
+		check.that(#world:Flights() > 0, "nothing was thrown")
+		check.that(#world.Cells > 0, "there was nobody")
+		world.Ground.CloseTick = math.huge
+		world:Reset()
+		check.equal(#world.Cells, 0, "cells")
+		check.equal(next(world.Colonies), nil, "colonies")
+		check.equal(#world:TakeEvents(), 0, "events")
+		check.equal(#world:TakeDeaths(), 0, "deaths")
+		check.equal(#world:Flights(), 0, "mass in the air")
+		local food, thrown, crystals = 0, 0, 0
+		for pellet = 1, everything:Require("Shared/Simulation/Pellets").COUNT do
+			if world.Food:Has(pellet) then
+				food += 1
+				thrown += if pellet > open.Food.Count then 1 else 0
+			end
+		end
+		for index = 1, world.Crystals.COUNT do
+			crystals += if world.Crystals:IsStanding(index) then 1 else 0
+		end
+		check.equal(crystals, open.Modes[mode].Crystals, "crystals")
+		check.equal(thrown, 0, "thrown mass on the floor")
+		check.equal(food, open.Food.Count, "food")
+		-- And it goes on as usual.
+		for _ = 1, 200 do
+			world:Step()
+		end
+		check.equal(#world:Flights(), 0)
+	end)
+
 	-- Everything together
 
 	-- A crowd that goes anywhere, divides and throws at random.
-	local function crowd(machine: any, owners: number, seed: number): (any, () -> ())
+	local function crowd(machine: any, owners: number, seed: number, mode: number?): (any, () -> ())
 		local source = Engine.new({ Seed = seed })
 		local function chance(): number
 			return source:Random()
 		end
-		local world = machine:Require("Server/World/ArenaWorld").new(chance)
+		local world = play.newWorld(machine, chance, mode)
 		local function step()
 			for owner = 1, owners do
 				local colony = world.Colonies[owner]
@@ -575,11 +696,15 @@ return function(test)
 
 	local busy = Engine.new():Sandbox()
 
-	test("two minutes of a crowded arena keep every rule", function()
-		local world, step = crowd(busy, 24, 77)
-		local Food = Config.Food
+	local function keepsEveryRule(mode: number, seconds: number): { [string]: number }
+		local world, step = crowd(busy, 24, 77, mode)
+		local Food, rules = Config.Food, Config.Modes[mode]
 		local happened = {}
-		for _ = 1, 120 * TICK_RATE do
+		local outside: { [number]: number } = {} -- ticks in a row, by cell
+		if rules.Round and rules.Round.Closing then
+			world.Ground.CloseTick = 10 * TICK_RATE
+		end
+		for _ = 1, seconds * TICK_RATE do
 			step()
 			for _, event in world:TakeEvents() do
 				happened[event.Kind] = (happened[event.Kind] or 0) + 1
@@ -591,27 +716,50 @@ return function(test)
 				check.equal(world.Colonies[death.Colony.Owner], nil)
 				check.that(death.By ~= death.Colony.Owner, "absorbed by itself")
 			end
-			local ids = {}
+			local ids: { [number]: number } = {}
 			for _, cell in world.Cells do
 				check.equal(ids[cell.Id], nil, "repeated id")
-				ids[cell.Id] = true
+				ids[cell.Id] = 0
 				check.equal(cell.Gone, nil, "an absorbed cell is still there")
+				-- One that has just grown next to the border goes in on the next tick.
 				local far = math.sqrt(cell.X ^ 2 + cell.Z ^ 2) + cell.Radius
-				check.that(far <= Config.Arena.Radius + 1e-6, "a cell is outside")
+				if far > world.Ground:RadiusAt(world.Tick) + 1e-6 then
+					ids[cell.Id] = (outside[cell.Id] or 0) + 1
+					check.that(ids[cell.Id] < 3, "a cell stays outside")
+				end
 				check.between(cell.Mass, CELL.StartMass - THROW.Cost, CELL.MaxMass)
 			end
+			outside = ids
 			for _, colony in world.Colonies do
-				check.between(#colony.Pieces, 1, CELL.Split.MaxPieces)
+				check.between(#colony.Pieces, 1, rules.MaxPieces)
 			end
 			if world.Tick % 100 == 0 then
+				local pellets = 0
 				for pellet = 1, Food.Count do
-					check.that(world.Food:Has(pellet), "food is missing")
+					pellets += if world.Food:Has(pellet) then 1 else 0
+				end
+				if world.Ground.CloseTick == math.huge then
+					check.equal(pellets, math.round(rules.Food * Food.Count), `food of {rules.Id}`)
 				end
 				check.that(thrownPellets(world) <= Food.Thrown.Max, "too much thrown mass")
 			end
 		end
+		return happened
+	end
+
+	test("two minutes of a crowded arena keep every rule", function()
+		local happened = keepsEveryRule(1, 120)
 		for _, kind in { "Bite", "Eaten", "Throw", "Absorb", "Break", "Grow", "Push", "Death" } do
 			check.that((happened[kind] or 0) > 0, `no {kind} in two minutes`)
+		end
+	end)
+
+	test("a minute of the other modes keeps every rule too, and so does an arena that closes", function()
+		for mode, rules in Config.Modes do
+			if mode > 1 then
+				local happened = keepsEveryRule(mode, if rules.Round then 100 else 50)
+				check.that(happened.Death > 5, `hardly anything happened in {rules.Id}`)
+			end
 		end
 	end)
 

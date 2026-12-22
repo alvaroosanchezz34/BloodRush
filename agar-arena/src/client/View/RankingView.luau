@@ -16,7 +16,7 @@ local say = require(script.Parent.say)
 local COLORS = Config.Theme.Ui
 local FONTS = Config.Theme.Fonts
 local PLACES = Config.Contest.Ranking.Places
-local WIDTH = 226
+local WIDTH, MARGIN = 226, 14
 local ROW_HEIGHT = 23
 local TITLE_HEIGHT = 34
 
@@ -45,7 +45,9 @@ export type RankingView = {
 	Show: (entries: { Entry }) -> (),
 }
 
-local RankingView = {}
+local RankingView = {
+	SIDE = WIDTH + MARGIN, -- what it takes of the right side of the screen
+}
 
 local function cell(name: string, x: number, width: number, align: Enum.TextXAlignment): TextLabel
 	return Ui.text({
@@ -96,7 +98,7 @@ function RankingView.new(parent: Instance): RankingView
 	local frame = Ui.panel({
 		Name = "Ranking",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 14),
+		Position = UDim2.new(1, -MARGIN, 0, MARGIN),
 		Size = UDim2.fromOffset(WIDTH, TITLE_HEIGHT),
 		BackgroundTransparency = 0.4,
 		Parent = parent,
@@ -133,7 +135,7 @@ function RankingView.new(parent: Instance): RankingView
 					row.Name.Text = entry.Name
 					row.Name.Font = if entry.IsMe then FONTS.Strong else FONTS.Body
 					row.Name.TextColor3 = if entry.IsWild then COLORS.MutedText else COLORS.Text
-					row.Mass.Text = if entry.Mass then tostring(math.round(entry.Mass)) else ""
+					row.Mass.Text = if entry.Mass then Ui.number(entry.Mass) else ""
 				end
 			end
 			frame.Size = UDim2.fromOffset(WIDTH, TITLE_HEIGHT + #entries * ROW_HEIGHT + 8)

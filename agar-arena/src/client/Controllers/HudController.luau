@@ -127,7 +127,7 @@ function HudController._showMass(self: any, dt: number)
 	if current ~= self._shownMass then
 		self._flash = if current > self._shownMass then 1 else self._flash
 		self._shownMass = current
-		massValue.Text = tostring(current)
+		massValue.Text = Ui.number(current)
 	end
 	if self._flash > 0 then
 		self._flash = math.max(self._flash - dt / FLASH_SECONDS, 0)

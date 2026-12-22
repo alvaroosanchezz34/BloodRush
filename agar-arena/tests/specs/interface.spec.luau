@@ -12,30 +12,15 @@ local play = require("../harness/play")
 local KeyCode = roblox.Enum.KeyCode
 local Vector2 = roblox.Vector2
 local canvas, checkQuiet, start, world = play.canvas, play.quiet, play.start, play.world
+local savedData, visible = play.savedData, play.shown
 
-local WINDOWS = { "Skins", "Records", "Settings", "Help" }
+local WINDOWS = { "Shop", "Chests", "Pass", "Missions", "Collection", "Records", "Settings", "Help" }
+-- Somebody who has already received the welcome and the prizes of the first level.
+local KNOWN = { Version = 2, Lives = 1, LevelPaid = 1 }
 
 return function(test)
 	local function profileOf(client: any): any
 		return client:Require("Client/Controllers/ProfileController").Profile
-	end
-
-	-- What a data store has about a player who has played before.
-	local function savedData(userId: number, progress: any): any
-		local data = Engine.newData()
-		data.Stores.Progress1 = { [`player_{userId}`] = progress }
-		return data
-	end
-
-	-- The windows and the panels of the interface that are visible at this moment.
-	local function visible(client: any): { [string]: boolean }
-		local names = {}
-		for _, child in canvas(client):GetChildren() do
-			if child:IsA("GuiObject") and child.Visible then
-				names[child.Name] = true
-			end
-		end
-		return names
 	end
 
 	local function news(client: any): { string }
@@ -65,7 +50,8 @@ return function(test)
 					Place = tonumber(row.Place.Text),
 					Name = row.Name,
 					Text = row:FindFirstChild("Name").Text,
-					Mass = tonumber(row.Mass.Text),
+					-- There is no room for it on a phone.
+					Mass = if row.Mass.Text ~= "" then play.number(row.Mass.Text) else nil,
 					IsMe = row.Mark.Visible,
 					IsKing = row.Crown.Visible,
 				})
@@ -76,83 +62,84 @@ return function(test)
 
 	-- Menu ----------------------------------------------------------------------
 
-	test("the menu tells the level and the experience of the player", function()
+	test("the menu tells what the player has", function()
 		local engine, _, ana, beto = start({
-			Data = savedData(1, { Version = 1, Experience = 60 + 95 + 40, Lives = 3 }),
+			Data = savedData(1, {
+				Version = 2,
+				Experience = 60 + 95 + 40,
+				Lives = 3,
+				LevelPaid = 3,
+				Sparks = 12345,
+				Stock = { Ticket = 7 },
+			}),
 		}, { {}, { Locale = "es-es" } })
 		local menu = canvas(ana).Menu
-		check.equal(menu.Level.Text, "LEVEL 3")
-		check.equal(menu.Experience.Text, "40 / 130")
-		check.near(menu.LevelBar.Fill.Size.X.Scale, 40 / 130, 1e-6)
+		check.equal(menu.LevelChip.Level.Text, "LEVEL 3")
+		check.equal(menu.LevelChip.Experience.Text, "40 / 130")
+		check.near(menu.LevelChip.LevelBar.Fill.Size.X.Scale, 40 / 130, 1e-6)
+		check.equal(menu.Sparks.Amount.Text, "12,345")
+		check.equal(menu.Tickets.Amount.Text, "7")
 		check.equal(menu.Notice.Text, "")
-		check.equal(menu.Version.Text, "v1.0.0")
+		check.equal(menu.Version.Text, `v{ana:Require("Shared/Config").Game.Version}`)
 		check.equal(menu.Title.Text, "AGAR ARENA")
-		check.equal(canvas(beto).Menu.Level.Text, "NIVEL 1")
+		check.equal(visible(ana).Reward, nil, "there is nothing to give to somebody who comes back")
+		check.equal(canvas(beto).Menu.LevelChip.Level.Text, "NIVEL 1")
 		checkQuiet(engine)
 	end)
 
 	test("each window opens with its button and closes with its cross", function()
-		local engine, _, ana = start({}, { {} })
-		for _, name in WINDOWS do
-			ana:Click(canvas(ana).Menu[name])
-			engine:Run(0.6)
-			local names = visible(ana)
-			check.equal(play.count(names), 1, `things on screen with {name}`)
-			check.equal(names[name], true)
-			ana:Click(canvas(ana)[name].Close)
-			engine:Run(0.6)
-			names = visible(ana)
-			check.equal(play.count(names), 1, `things on screen after closing {name}`)
-			check.equal(names.Menu, true)
+		local engine, _, ana = start({ Data = savedData(1, KNOWN) }, { {} })
+		-- Twice: the first time they are built.
+		for _ = 1, 2 do
+			for _, name in WINDOWS do
+				local window = play.open(engine, ana, name)
+				local names = visible(ana)
+				check.equal(play.count(names), 1, `things on screen with {name}`)
+				check.equal(names[name], true)
+				ana:Click(window.Close)
+				engine:Run(0.6)
+				names = visible(ana)
+				check.equal(play.count(names), 1, `things on screen after closing {name}`)
+				check.equal(names.Menu, true)
+			end
 		end
 		checkQuiet(engine)
 	end)
 
-	test("a skin and a colour are chosen in their window, and everybody sees them", function()
-		local engine, server, ana, beto = start({}, { {}, {} })
-		local window = canvas(ana).Skins
-		ana:Click(canvas(ana).Menu.Skins)
-		engine:Run(0.6)
-		local cards = window.Content
-		check.equal(cards.Classic.Caption.Text, "Classic")
-		check.equal(cards.Flower.Caption.Text, "Level 10")
-		check.equal(cards.Hunter.Caption.Text, "Absorb 100")
-		check.equal(cards.Titan.Caption.Text, "Mass 2500")
-		check.equal(cards.Royal.Caption.Text, "King 5 min")
-		check.equal(cards.Classic.UIStroke.Thickness, 3, "the chosen one is marked")
-
-		ana:Click(cards.Flower) -- locked
-		ana:Click(cards.Ring)
-		ana:Click(cards.Color5)
-		engine:Run(1)
-		check.equal(cards.Classic.UIStroke.Thickness, 1.5)
-		check.equal(cards.Ring.UIStroke.Thickness, 3)
-		check.equal(cards.Color5.UIStroke.Thickness, 3)
-		local contender = play.contender(server, ana)
-		check.equal(contender.Skin, 2)
-		check.equal(contender.ColorIndex, 5)
-		check.equal(world(beto).Contenders[contender.Owner].Skin, 2)
-		check.equal(world(beto).Contenders[contender.Owner].ColorIndex, 5)
-		-- The pictures have the chosen colour too.
-		local color = ana:Require("Shared/Config").Theme.Cells[5]
-		local found = false
-		for _, frame in cards.Ring.Picture:GetChildren() do
-			found = found or frame.BackgroundColor3 == color
+	test("the way to play is chosen in the menu, which tells what it is about", function()
+		local data = savedData(1, KNOWN)
+		data.Stores.Progress1.player_2 = KNOWN
+		local engine, _, ana, beto = start({ Data = data }, { {}, {} })
+		local Config = ana:Require("Shared/Config")
+		local menu = canvas(ana).Menu
+		play.join(engine, beto)
+		engine:Run(2)
+		check.equal(menu.Classic.Texts.Players.Text, "1 player")
+		check.equal(menu.Teams.Texts.Players.Visible, false)
+		check.equal(menu.About.Text, "Everybody against everybody, without an end.")
+		for index, mode in Config.Modes do
+			ana:Click(menu[mode.Id])
+			engine:Run(1)
+			for other, each in Config.Modes do
+				check.equal(
+					menu[each.Id].UIStroke.Thickness,
+					if other == index then 3 else 1.5,
+					`{each.Id} when {mode.Id} is chosen`
+				)
+			end
+			check.equal(world(ana).Ground.Mode, index, "the arena that is behind")
 		end
-		check.that(found, "the pictures have another colour")
-
-		ana:Click(cards.Color0) -- the server chooses again
-		engine:Run(1)
-		check.equal(contender.ColorIndex, 1)
+		check.equal(menu.About.Text, "A small arena where everything is faster and you can divide much more.")
+		play.join(engine, ana)
+		check.equal(world(ana).Ground.Mode, #Config.Modes)
 		checkQuiet(engine)
 	end)
 
 	test("the settings go up and down within their limits and are kept", function()
 		local data = Engine.newData()
 		local engine, _, ana = start({ Data = data }, { {} })
-		ana:Click(canvas(ana).Menu.Settings)
-		engine:Run(0.6)
-		local rows = canvas(ana).Settings.Content
+		play.dismiss(engine, ana)
+		local rows = play.open(engine, ana, "Settings").Content
 		check.equal(rows.Music.Value.Text, "50 %")
 		for _ = 1, 7 do
 			ana:Click(rows.Music.More)
@@ -195,13 +182,15 @@ return function(test)
 			BestMass = 812.4,
 			Absorbed = 41,
 			KingSeconds = 75,
-			Lives = 9,
+			Lives = 1009,
+			LevelPaid = 1,
+			Wins = 2,
+			TeamWins = 3,
 		})
 		data.Stores.BestMass1 = { ["7"] = 5000, ["8"] = 900, ["9"] = 3100 }
 		local engine, _, ana = start({ Data = data }, { {} })
 		engine:Run(5)
-		ana:Click(canvas(ana).Menu.Records)
-		engine:Run(0.6)
+		play.open(engine, ana, "Records")
 		local own, worldRows = {}, {}
 		for _, row in canvas(ana).Records.Content:GetChildren() do
 			if string.sub(row.Name, 1, 3) == "Row" and row.Visible then
@@ -209,16 +198,17 @@ return function(test)
 				list[tonumber(string.sub(row.Name, 4))] = row:FindFirstChild("Name").Text .. " " .. row.Value.Text
 			end
 		end
-		check.equal(table.concat(worldRows, ", "), "1.  Name7 5000, 2.  Name9 3100, 3.  Name8 900")
+		check.equal(table.concat(worldRows, ", "), "1.  Name7 5,000, 2.  Name9 3,100, 3.  Name8 900")
 		check.equal(
 			table.concat(own, ", "),
-			"Biggest mass 812, Lives 9, Absorbed in total 41, Total time as king 1:15, Level 1"
+			"Biggest mass 812, Lives 1,009, Absorbed in total 41, Total time as king 1:15, Rounds won 5, Level 1"
 		)
 		check.equal(canvas(ana).Records.Content.Message.Visible, false)
 
 		local empty, _, beto = start({}, { {} })
 		empty:Run(5)
-		check.equal(canvas(beto).Records.Content.Message.Text, "Nobody yet. It could be you!")
+		play.dismiss(empty, beto)
+		check.equal(play.open(empty, beto, "Records").Content.Message.Text, "Nobody yet. It could be you!")
 		checkQuiet(engine)
 	end)
 
@@ -227,13 +217,15 @@ return function(test)
 		data.Published = false
 		local engine, _, ana = start({ Data = data }, { { Locale = "es-mx" } })
 		engine:Run(15)
+		play.dismiss(engine, ana)
 		check.equal(canvas(ana).Menu.Notice.Text, "Ahora mismo no se puede guardar tu progreso")
-		check.equal(canvas(ana).Records.Content.Message.Text, "Los récords no están disponibles ahora mismo")
+		local records = play.open(engine, ana, "Records").Content
+		check.equal(records.Message.Text, "Los récords no están disponibles ahora mismo")
 	end)
 
 	test("the keys to play only work once the screen has been there for a moment", function()
 		for _, key in { KeyCode.Return, KeyCode.Space } do
-			local engine, server, ana = start({}, { {} })
+			local engine, server, ana = start({ Data = savedData(1, KNOWN) }, { {} })
 			engine:Run(1)
 			ana:Press(key)
 			engine:Run(0.5)
@@ -253,10 +245,28 @@ return function(test)
 		end
 	end)
 
-	test("the keys do nothing while a window is open", function()
+	test("the keys also go on after receiving something, without playing by accident", function()
 		local engine, _, ana = start({}, { {} })
 		engine:Run(1)
-		ana:Click(canvas(ana).Menu.Settings)
+		check.equal(visible(ana).Reward, true, "the welcome")
+		-- One key press more than needed, as somebody in a hurry would do.
+		for _ = 1, 4 do
+			ana:Press(KeyCode.Space)
+			engine:Run(0.1)
+		end
+		check.equal(visible(ana).Reward, nil)
+		check.equal(world(ana).Playing, false, "it has started by accident")
+		engine:Run(1)
+		ana:Press(KeyCode.Space)
+		engine:Run(0.5)
+		check.equal(world(ana).Playing, true)
+		checkQuiet(engine)
+	end)
+
+	test("the keys do nothing while a window is open", function()
+		local engine, _, ana = start({ Data = savedData(1, KNOWN) }, { {} })
+		engine:Run(1)
+		play.open(engine, ana, "Settings")
 		engine:Run(1)
 		ana:Press(KeyCode.Space)
 		engine:Run(0.5)
@@ -357,7 +367,7 @@ return function(test)
 		play.stop(beto)
 		engine:Run(3)
 		local map = canvas(ana).Minimap
-		local width = 2 * server:Require("Shared/Config").Arena.Radius
+		local width = 2 * play.serverWorld(server).Ground.Rules.Radius
 		local function place(frame: any): (number, number)
 			return (frame.Position.X.Scale - 0.5) * width, (frame.Position.Y.Scale - 0.5) * width
 		end
@@ -390,20 +400,21 @@ return function(test)
 		check.near(x, eye.X, 3)
 		check.near(z, eye.Z, 3)
 		local Whirlpools = ana:Require("Shared/Simulation/Whirlpools")
+		local ground = world(ana).Ground
 		local whirlpools = 0
 		for _, child in map:GetChildren() do
-			if child.Name == "Whirlpool" then
+			if child.Name == "Whirlpool" and child.Visible then
 				whirlpools += 1
 				local mapX, mapZ = place(child)
 				local closest = math.huge
-				for index = 1, Whirlpools.COUNT do
-					local realX, realZ = Whirlpools.place(index, world(ana).DrawTick)
+				for index = 1, Whirlpools.count(ground) do
+					local realX, realZ = Whirlpools.place(ground, index, world(ana).DrawTick)
 					closest = math.min(closest, math.abs(mapX - realX) + math.abs(mapZ - realZ))
 				end
 				check.that(closest < 3, `a whirlpool is {closest} studs away`)
 			end
 		end
-		check.equal(whirlpools, Whirlpools.COUNT)
+		check.equal(whirlpools, Whirlpools.count(ground))
 		checkQuiet(engine)
 	end)
 
@@ -420,18 +431,16 @@ return function(test)
 		engine:Run(5)
 		check.equal(#news(ana), 0, "news after a while")
 
+		play.afterRanking(engine, server)
 		play.put(server, ana, { 0, 0, 1500 })
 		play.put(server, beto, { 100, 0, 400 })
-		engine:Run(0.5)
+		engine:Run(0.4)
 		play.move(server, beto, 10, 0)
-		engine:Run(1.5)
+		engine:Run(1.6)
 		check.equal(#news(beto), 0, "news over the summary")
-		local lines = news(ana)
-		-- The crown changes hands once per second, so it can be told before or after.
-		table.sort(lines)
 		check.equal(
-			table.concat(lines, " / "),
-			"The crown is yours. Everybody can see you! / You absorbed Beto / You absorbed the king!"
+			table.concat(news(ana), " / "),
+			"You absorbed the king! / You absorbed Beto / The crown is yours. Everybody can see you!"
 		)
 		local NewsController = ana:Require("Client/Controllers/NewsController")
 		for index = 1, 5 do
@@ -486,14 +495,14 @@ return function(test)
 	-- End of a life ---------------------------------------------------------------
 
 	test("a life ends with its summary, and from there it is one touch to play again", function()
-		local engine, server, ana, beto = start({ Pellets = 0 }, { { Name = "Ana" }, {} })
+		local engine, server, ana, beto = start({ Pellets = 0, Data = savedData(2, KNOWN) }, { { Name = "Ana" }, {} })
 		play.join(engine, ana, beto)
 		engine:Run(5)
 		play.put(server, ana, { 0, 0, 1000 })
 		play.put(server, beto, { 200, 0, 300 })
 		play.stop(ana)
 		engine:Run(1.5)
-		play.colony(server, beto).Pellets = 57
+		play.colony(server, beto).Pellets = 450 -- one of the missions of that day
 		play.colony(server, beto).Players = 2
 		play.colony(server, beto).KingSeconds = 61
 		play.put(server, ana, { 190, 0, 1000 })
@@ -507,15 +516,32 @@ return function(test)
 		check.equal(summary.BestMass.Value.Text, "300")
 		check.equal(summary.BestPlace.Value.Text, "#2")
 		check.equal(summary.Absorbed.Value.Text, "2")
-		check.equal(summary.Pellets.Value.Text, "57")
+		check.equal(summary.Pellets.Value.Text, "450")
 		check.equal(summary.KingTime.Value.Text, "1:01")
 		local minutes, seconds = string.match(summary.TimeAlive.Value.Text, "^(%d+):(%d%d)$")
 		check.between(tonumber(minutes) * 60 + tonumber(seconds), 6, 9, "time alive")
-		local experience = profileOf(beto).Experience
-		check.equal(summary.Earned.Text, `+{experience} experience`)
+
+		-- What it has earned.
+		local profile = profileOf(beto)
+		local experience = profile.Experience
+		check.equal(summary.Experience.Amount.Text, `+{experience}`)
+		check.equal(summary.Pass.Amount.Text, `+{profile.Month.Points}`)
+		check.equal(profile.Month.Points, experience + 150, "points for the pass, with the mission")
+		local sparks = math.floor(experience * 0.2) + 40 -- of the life and of the mission
+		check.equal(summary.Sparks.Amount.Text, `+{sparks}`)
+		check.equal(profile.Sparks, sparks + 40, "with the prize of the level")
+		local done = {}
+		for _, child in summary:GetChildren() do
+			if child.Name == "Mission" and child.Visible then
+				table.insert(done, child.Text)
+			end
+		end
+		check.equal(table.concat(done, ", "), "Eat 450 lights: +40 sparks")
+		check.equal(summary.Prizes.Visible, true)
+		check.equal(summary.Prizes.Picture.Count.Text, "40")
 		check.that(experience > 60, "it is not enough for a level")
 		check.equal(summary.Level.Text, "LEVEL 2")
-		check.equal(summary.Note.Text, "Level 2!   New skin: Dots")
+		check.equal(summary.Note.Text, "Level 2!   New: Dots")
 		local _, rest, needed = server:Require("Shared/Progress/Levels").of(experience)
 		check.near(summary.Bar.Fill.Size.X.Scale, rest / needed, 1e-6)
 

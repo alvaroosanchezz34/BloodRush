@@ -12,6 +12,7 @@ return {
 	RecordsName = "BestMass1",
 
 	AutosaveSeconds = 150,
+	SoonSeconds = 8, -- after buying or claiming something
 	Attempts = 5, -- of each request before giving up
 	RetrySeconds = 2, -- before the second attempt; it doubles every time
 

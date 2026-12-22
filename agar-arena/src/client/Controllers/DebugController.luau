@@ -2,7 +2,7 @@
 --[[
 	DebugController
 	F3 shows performance and network figures. In Roblox Studio there are also keys to try
-	things without having to earn them: L grow, K shrink, R respawn, X experience.
+	things without having to earn them (see STUDIO_KEYS).
 ]]
 
 local Players = game:GetService("Players")
@@ -21,11 +21,15 @@ local WorldController = require(script.Parent.WorldController)
 
 local REFRESH_SECONDS = 0.25
 local TOGGLE_KEY = Enum.KeyCode.F3
-local STUDIO_COMMANDS: { [Enum.KeyCode]: string } = {
-	[Enum.KeyCode.L] = "Grow",
-	[Enum.KeyCode.K] = "Shrink",
-	[Enum.KeyCode.R] = "Respawn",
-	[Enum.KeyCode.X] = "Learn",
+-- Which command of DevService each key sends, and what it does.
+local STUDIO_KEYS: { { Key: Enum.KeyCode, Command: string, Text: string } } = {
+	{ Key = Enum.KeyCode.L, Command = "Grow", Text = "grow" },
+	{ Key = Enum.KeyCode.K, Command = "Shrink", Text = "shrink" },
+	{ Key = Enum.KeyCode.R, Command = "Respawn", Text = "respawn" },
+	{ Key = Enum.KeyCode.X, Command = "Learn", Text = "experience" },
+	{ Key = Enum.KeyCode.G, Command = "Rich", Text = "sparks and tickets" },
+	{ Key = Enum.KeyCode.P, Command = "Tier", Text = "tier of the pass" },
+	{ Key = Enum.KeyCode.N, Command = "Skip", Text = "next part of the round" },
 }
 
 local localPlayer = Players.LocalPlayer
@@ -71,7 +75,11 @@ local function describe(frameTime: number): string
 		table.insert(lines, `corrections {prediction.Corrections}   restarts {prediction.Restarts}`)
 	end
 	if isStudio then
-		table.insert(lines, "L grow   K shrink   R respawn   X experience")
+		local keys: { string } = {}
+		for index, each in STUDIO_KEYS do
+			keys[index] = `{each.Key.Name} {each.Text}`
+		end
+		table.insert(lines, table.concat(keys, "   "))
 	end
 	return table.concat(lines, "\n")
 end
@@ -111,8 +119,12 @@ function DebugController.Init(_self: any)
 		end
 		if input.KeyCode == TOGGLE_KEY then
 			gui.Enabled = not gui.Enabled
-		elseif isStudio and STUDIO_COMMANDS[input.KeyCode] then
-			Shared.Remotes.DevCommand:FireServer(STUDIO_COMMANDS[input.KeyCode])
+		elseif isStudio then
+			for _, each in STUDIO_KEYS do
+				if each.Key == input.KeyCode then
+					Shared.Remotes.DevCommand:FireServer(each.Command)
+				end
+			end
 		end
 	end)
 end

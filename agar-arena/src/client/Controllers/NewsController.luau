@@ -3,11 +3,13 @@
 	NewsController
 	Short messages at the top of the screen: who the player has absorbed, who wears the
 	crown, a new level. The newest is below the others and each one goes away by itself.
+	They go between the panels that are on both sides (see SetSides).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Items = require(ReplicatedStorage.Shared.Progress.Items)
 
 local onWorldEvent = require(script.Parent.Parent.Netcode.onWorldEvent)
 local Fader = require(script.Parent.Parent.View.Fader)
@@ -22,7 +24,11 @@ local WorldController = require(script.Parent.WorldController)
 local COLORS = Config.Theme.Ui
 local LINES = 3
 local LINE_HEIGHT = 30
-local TOP = 62 -- under the buttons of Roblox
+local TOP = 62 -- under the buttons of Roblox, unless something else is there
+local WIDTH = 520 -- with this one, the longest messages take a single line
+local SIDE_GAP = 8
+-- Size of the letters for each width that there can be, from the biggest one.
+local SIZES = { { Width = WIDTH, Letters = 18 }, { Width = 420, Letters = 15 }, { Width = 0, Letters = 13 } }
 local FADE_SECONDS = 0.25
 local SECONDS = 4 -- that a message stays
 
@@ -36,12 +42,41 @@ local lines: { Line } = {} -- from top to bottom
 
 local NewsController = {
 	Priority = 51,
+	_top = TOP,
+	_center = 0,
+	_wasPlaying = false,
 }
 
 local function place()
 	for index, line in lines do
-		line.Label.Position = UDim2.new(0.5, 0, 0, TOP + (index - 1) * LINE_HEIGHT)
+		line.Label.Position = UDim2.fromOffset(NewsController._center, NewsController._top + (index - 1) * LINE_HEIGHT)
 	end
+end
+
+-- Where the first line goes. nil is the usual place.
+function NewsController.SetTop(self: any, top: number?)
+	self._top = top or TOP
+	place()
+end
+
+-- How much of the screen is taken at each side. The lines stay in the middle of the screen as
+-- long as they fit.
+function NewsController.SetSides(self: any, left: number, right: number)
+	local screen = ScreenController.Size.X
+	local width = math.min(screen - left - right - 2 * SIDE_GAP, WIDTH)
+	local first = left + SIDE_GAP + width / 2
+	self._center = math.clamp(screen / 2, first, math.max(screen - right - SIDE_GAP - width / 2, first))
+	local letters = SIZES[#SIZES].Letters
+	for index = #SIZES, 1, -1 do
+		if width >= SIZES[index].Width then
+			letters = SIZES[index].Letters
+		end
+	end
+	for _, line in lines do
+		line.Label.Size = UDim2.fromOffset(width, LINE_HEIGHT)
+		line.Label.TextSize = letters
+	end
+	place()
 end
 
 -- Only while playing: the menu and the summary have their own place for what matters.
@@ -101,22 +136,25 @@ function NewsController.Init(_self: any)
 		local label = Ui.text({
 			Name = "News",
 			AnchorPoint = Vector2.new(0.5, 0),
-			Size = UDim2.fromOffset(640, LINE_HEIGHT),
 			Font = Config.Theme.Fonts.Strong,
-			TextSize = 18,
+			TextWrapped = true,
 			Parent = ScreenController.Canvas,
 		}, { Ui.textShadow() })
 		lines[index] = { Label = label, Fader = Fader.new(label), Rest = 0 }
 	end
-	place()
+	NewsController:SetSides(0, 0)
 
 	WorldController.StateChanged:Connect(function()
-		if not WorldController.Playing then
+		local playing, me = WorldController.Playing, WorldController.Me
+		if not playing then
 			for _, line in lines do
 				line.Rest = 0
 				line.Fader:Set(false, FADE_SECONDS)
 			end
+		elseif not NewsController._wasPlaying and me and me.Team > 0 then
+			NewsController:Say(say("YouAreTeam", { team = say("Team" .. me.Team) }), Config.Theme.Teams[me.Team])
 		end
+		NewsController._wasPlaying = playing
 	end)
 	EventController.Absorb:Connect(onAbsorb)
 	RankingController.KingChanged:Connect(function(king: number)
@@ -136,8 +174,8 @@ function NewsController.Init(_self: any)
 	ProfileController.LevelUp:Connect(function(level: number)
 		NewsController:Say(say("LevelUp", { level = level }), COLORS.AccentStart)
 	end)
-	ProfileController.SkinUnlocked:Connect(function(index: number)
-		NewsController:Say(say("NewSkin", { name = say("Skin" .. Config.Skins[index].Id) }), COLORS.AccentStart)
+	ProfileController.Unlocked:Connect(function(item: Items.Item)
+		NewsController:Say(say("NewItem", { name = say("Item" .. item.Id) }), COLORS.AccentStart)
 	end)
 end
 

@@ -12,6 +12,7 @@ return function(test)
 	local sandbox = Engine.new():Sandbox()
 	local Config = sandbox:Require("Shared/Config")
 	local Choices = sandbox:Require("Shared/Progress/Choices")
+	local Items = sandbox:Require("Shared/Progress/Items")
 	local Levels = sandbox:Require("Shared/Progress/Levels")
 
 	local CONTEST = Config.Contest
@@ -42,6 +43,7 @@ return function(test)
 	test("a life is worth what it did", function()
 		local worth = CONTEST.Experience
 		local life = {
+			Mode = 1,
 			BestMass = 800,
 			Pellets = 300,
 			Players = 3,
@@ -51,18 +53,26 @@ return function(test)
 			Dethroned = 1,
 			BestPlace = 1,
 		}
-		check.equal(
-			Levels.worth(life),
-			math.floor(
-				800 * worth.PerMass
-					+ 3 * worth.PerPlayer
-					+ 4 * worth.PerWild
-					+ 200 * worth.PerSecond
-					+ 50 * worth.PerKingSecond
-					+ worth.Dethroned
-			)
-		)
-		check.that(Levels.worth(life) % 1 == 0, "it is not a whole number")
+		local usual = 800 * worth.PerMass
+			+ 3 * worth.PerPlayer
+			+ 4 * worth.PerWild
+			+ 200 * worth.PerSecond
+			+ 50 * worth.PerKingSecond
+			+ worth.Dethroned
+		check.equal(Levels.worth(life, 0), math.floor(usual))
+		check.equal(Levels.worth(life, 0.5), math.floor(usual * 1.5), "with a bonus")
+		-- In the modes where everything grows faster it is worth less.
+		local frenzy = table.clone(life)
+		frenzy.Mode = play.modeOf(sandbox, "Frenzy")
+		check.equal(Levels.worth(frenzy, 0), math.floor(usual * Config.Modes[frenzy.Mode].Experience))
+		-- And a round gives its prize on top of it, also to whoever had no cells at the end.
+		local last = table.clone(life)
+		last.Round = { Place = 1, Prize = 200 }
+		check.equal(Levels.worth(last, 0), math.floor(usual + 200))
+		local nothing = Levels.emptyLife(1)
+		check.equal(Levels.worth(nothing, 0), 0)
+		nothing.Round = { Place = 2, Prize = 40 }
+		check.equal(Levels.worth(nothing, 0), 40)
 	end)
 
 	-- Choices
@@ -75,8 +85,10 @@ return function(test)
 			Absorbed = 0,
 			KingSeconds = 0,
 			Lives = 0,
-			Skin = "Classic",
-			Color = 0,
+			Wins = 0,
+			TeamWins = 0,
+			Owned = {},
+			Look = Choices.defaultLook(),
 			Settings = Choices.defaultSettings(),
 		}
 		for name, value in fields or {} do
@@ -85,34 +97,50 @@ return function(test)
 		return made
 	end
 
-	test("each skin asks for what it says", function()
-		for index, skin in Config.Skins do
-			local unlock = skin.Unlock
+	test("each cosmetic asks for what it says", function()
+		local sources = {}
+		for _, item in Items.All do
+			local unlock = item.Unlock
+			sources[unlock.Kind] = true
 			if unlock.Kind == "Level" then
 				local experience = 0
 				for level = 1, unlock.Value - 1 do
 					experience += Levels.step(level)
 				end
-				check.equal(Choices.isUnlocked(index, profile({ Experience = experience })), true, skin.Id)
+				check.equal(Items.isOwned(item, profile({ Experience = experience })), true, item.Id)
 				if unlock.Value > 1 then
-					check.equal(Choices.isUnlocked(index, profile({ Experience = experience - 1 })), false, skin.Id)
+					check.equal(Items.isOwned(item, profile({ Experience = experience - 1 })), false, item.Id)
 				end
+			elseif Items.FEATS[unlock.Kind] then
+				check.equal(Items.isOwned(item, profile({ [unlock.Kind] = unlock.Value })), true, item.Id)
+				check.equal(Items.isOwned(item, profile({ [unlock.Kind] = unlock.Value - 1 })), false, item.Id)
 			else
-				check.equal(Choices.isUnlocked(index, profile({ [unlock.Kind] = unlock.Value })), true, skin.Id)
-				check.equal(Choices.isUnlocked(index, profile({ [unlock.Kind] = unlock.Value - 1 })), false, skin.Id)
+				-- Whatever they have done, it has to be given to them.
+				local veteran = profile({ Experience = 1e9, BestMass = 1e6, Absorbed = 1e6, KingSeconds = 1e6 })
+				check.equal(Items.isOwned(item, veteran), false, item.Id)
+				check.equal(Items.isOwned(item, profile({ Owned = { [item.Id] = true } })), true, item.Id)
 			end
-			check.equal(Choices.skinIndex(skin.Id), index)
+			check.equal(Items.find(item.Id), item)
+			check.equal(Items.at(item.Kind, item.Index), item)
 		end
-		check.equal(Choices.skinIndex("Nothing"), nil)
+		for _, kind in { "Level", "Absorbed", "BestMass", "KingSeconds", "Wins", "TeamWins", "Chest", "Gacha" } do
+			check.that(sources[kind], `nothing comes from {kind}`)
+		end
+		check.equal(Items.find("Nothing"), nil)
+		check.equal(Items.at("Hat", 0), nil)
 	end)
 
 	test("only choices that exist and are allowed are valid", function()
-		local beginner = profile()
+		local beginner = profile({ Owned = { Royal = true } })
 		local valid = {
 			{ "Skin", "Classic" },
 			{ "Skin", "Ring" },
-			{ "Color", 0 },
-			{ "Color", #Config.Theme.Cells },
+			{ "Skin", "Royal" }, -- given to them
+			{ "Paint", "" },
+			{ "Paint", Config.Paints[12].Id },
+			{ "Hat", "" },
+			{ "Trail", "" },
+			{ "Burst", "" },
 			{ "Music", 0 },
 			{ "Quality", 3 },
 			{ "Names", 0 },
@@ -121,17 +149,21 @@ return function(test)
 			{ "Skin", "Galaxy" }, -- not unlocked yet
 			{ "Skin", 1 },
 			{ "Skin", "" },
-			{ "Color", -1 },
-			{ "Color", #Config.Theme.Cells + 1 },
-			{ "Color", 1.5 },
-			{ "Color", 0 / 0 },
-			{ "Color", "1" },
+			{ "Skin", Config.Paints[1].Id }, -- of another kind
+			{ "Paint", 1 },
+			{ "Paint", "Gold" },
+			{ "Hat", "Classic" },
+			{ "Hat", {} },
+			{ "Color", 1 },
 			{ "Music", 101 },
 			{ "Music", -1 },
 			{ "Music", 33.3 },
+			{ "Music", 0 / 0 },
 			{ "Music", math.huge },
+			{ "Music", "50" },
 			{ "Quality", true },
 			{ "Experience", 1e9 },
+			{ "Sparks", 1e9 },
 			{ "Mass", 1000 },
 			{ 1, 1 },
 			{ {}, {} },
@@ -145,13 +177,24 @@ return function(test)
 		check.equal(Choices.isValid(nil, nil, beginner), false)
 	end)
 
+	test("what a player has chosen becomes what the others draw", function()
+		local look = Choices.defaultLook()
+		local outfit = Choices.outfit(look, 7)
+		check.equal(outfit.Skin, 1)
+		check.equal(outfit.Paint, 7, "the colour of whoever has not chosen")
+		for _, kind in { "Hat", "Trail", "Burst" } do
+			check.equal(outfit[kind], 0, kind)
+		end
+		look.Paint, look.Hat = Config.Paints[3].Id, Config.Hats[5].Id
+		outfit = Choices.outfit(look, 7)
+		check.equal(outfit.Paint, 3)
+		check.equal(outfit.Hat, 5)
+	end)
+
 	-- Ranking and crown
 
 	local function ranking(client: any): any
 		return client:Require("Client/Controllers/RankingController").Ranking
-	end
-	local function contest(server: any): any
-		return server:Require("Server/Services/ContestService")
 	end
 	-- The texts that a client has shown at the top of the screen since this was called.
 	local function listen(client: any): { string }
@@ -213,7 +256,7 @@ return function(test)
 			play.put(server, ana, { -300, 0, ofAna })
 			play.put(server, beto, { 300, 0, ofBeto })
 			engine:Run(1.2)
-			check.equal(contest(server).King, expected, `king {moment}`)
+			check.equal(play.arena(server).King, expected, `king {moment}`)
 			check.equal(ranking(ana).King, expected, `king for a client {moment}`)
 		end
 		masses(king.MinMass - 5, 100, 0, "when nobody is big enough")
@@ -231,6 +274,7 @@ return function(test)
 		play.join(engine, ana, beto)
 		local forAna, forBeto = listen(ana), listen(beto)
 		play.put(server, ana, { -300, 0, 500 })
+		play.put(server, beto, { 300, 0, 20 })
 		engine:Run(10)
 		check.near(play.colony(server, ana).KingSeconds, 10, 1)
 		check.equal(play.colony(server, beto).KingSeconds, 0)
@@ -245,7 +289,7 @@ return function(test)
 		check.equal(play.colony(server, ana), nil)
 		check.equal(play.colony(server, beto).Dethroned, 1)
 		check.equal(play.colony(server, beto).Players, 1)
-		check.equal(contest(server).King, play.contender(server, beto).Owner)
+		check.equal(play.arena(server).King, play.contender(server, beto).Owner)
 		local heard = table.concat(forBeto, "|")
 		for _, text in { Text.YouTookCrown, Text.YouAreKing } do
 			check.that(string.find(heard, text, 1, true), `Beto did not hear "{text}": {heard}`)
@@ -280,9 +324,15 @@ return function(test)
 		check.near(over.Life.BestMass, 100, 3)
 		check.that(over.Life.Pellets >= eaten, "pellets")
 		check.near(over.Life.Seconds, 16, 1.5)
-		check.equal(over.Earned, Levels.worth(over.Life))
-		check.equal(over.Record, false, "the first life is not a record")
-		check.equal(profiles.Profile.Experience, over.Earned)
+		local outcome = over.Outcome
+		check.equal(outcome.Earned, Levels.worth(over.Life, 0))
+		check.equal(outcome.Points, outcome.Earned, "points for the pass")
+		check.equal(outcome.Record, false, "the first life is not a record")
+		check.equal(over.Life.Mode, 1)
+		check.equal(over.Life.Round, nil, "there are no rounds here")
+		check.equal(profiles.Profile.Experience, outcome.Earned)
+		local levelUps = (Levels.of(outcome.Earned) - 1) * Config.Economy.LevelUp.Count
+		check.equal(profiles.Profile.Sparks, Config.Shop.Welcome[1].Count + outcome.Sparks + levelUps)
 		check.equal(profiles.Profile.Lives, 1)
 		check.equal(profiles.Profile.BestMass, math.round(over.Life.BestMass))
 		check.equal(world(ana).Playing, false)
@@ -294,9 +344,9 @@ return function(test)
 		play.put(server, ana, { 5, 0, 300 })
 		engine:Run(1)
 		check.equal(#lives, 2)
-		check.equal(lives[2].Record, true)
+		check.equal(lives[2].Outcome.Record, true)
 		check.equal(profiles.Profile.Lives, 2)
-		check.equal(profiles.Profile.Experience, lives[1].Earned + lives[2].Earned)
+		check.equal(profiles.Profile.Experience, lives[1].Outcome.Earned + lives[2].Outcome.Earned)
 		checkQuiet(engine)
 	end)
 
@@ -351,7 +401,7 @@ return function(test)
 		checkQuiet(engine)
 	end)
 
-	test("new levels and skins are announced", function()
+	test("new levels and what they give are announced", function()
 		local roblox = require("@lune/roblox")
 		local engine, _, ana = start({ Pellets = 0 }, { {} })
 		play.join(engine, ana)
@@ -363,7 +413,7 @@ return function(test)
 		check.that(level > 3, `level {level}`)
 		local heard = table.concat(said, "|")
 		check.that(string.find(heard, `Level {level}!`, 1, true), heard)
-		check.that(string.find(heard, "New skin: Eyes", 1, true), heard)
+		check.that(string.find(heard, "New: Eyes", 1, true), heard)
 		checkQuiet(engine)
 	end)
 end

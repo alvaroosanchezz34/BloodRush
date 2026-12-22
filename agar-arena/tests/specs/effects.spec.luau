@@ -60,7 +60,7 @@ return function(test)
 	local CALM = {
 		Pellets = 0,
 		Hazards = true,
-		Changes = { { "Hazards", "Orbits = %b{}", "Orbits = {}" } },
+		Changes = { { "Modes", "Whirlpools = %d+", "Whirlpools = 0" } },
 	}
 
 	-- Crystals ---------------------------------------------------------------------
@@ -198,7 +198,8 @@ return function(test)
 		local engine, server, ana = start({ Hazards = true }, { {} })
 		play.join(engine, ana)
 		local Whirlpools = ana:Require("Shared/Simulation/Whirlpools")
-		local x, z = Whirlpools.place(1, play.serverWorld(server).Tick)
+		local ground = world(ana).Ground
+		local x, z = Whirlpools.place(ground, 1, play.serverWorld(server).Tick)
 		play.put(server, ana, { x * 0.86, z * 0.86, 60 })
 		engine:Run(1)
 		local parts = drawn(folder(ana, "Whirlpools"))
@@ -212,7 +213,7 @@ return function(test)
 		check.that(bottom(parts) > arena, "part of it is under the floor")
 		check.that(highest < bottom(drawn(folder(ana, "Food"))), "it covers the food")
 		check.that(highest < bottom(drawn(folder(ana, "Arena"), "Border")), "it covers the border")
-		x, z = Whirlpools.place(1, world(ana).DrawTick)
+		x, z = Whirlpools.place(ground, 1, world(ana).DrawTick)
 		local eyeX, eyeZ = seen(ana, drawn(folder(ana, "Whirlpools"), "Eye")[1])
 		check.near(eyeX, x, 0.2)
 		check.near(eyeZ, z, 0.2)
@@ -224,8 +225,8 @@ return function(test)
 		play.put(server, ana, { -x * 1.2, -z * 1.2, 60 })
 		engine:Run(3)
 		local closest = math.huge
-		for index = 1, Whirlpools.COUNT do
-			local otherX, otherZ = Whirlpools.place(index, world(ana).DrawTick)
+		for index = 1, Whirlpools.count(ground) do
+			local otherX, otherZ = Whirlpools.place(ground, index, world(ana).DrawTick)
 			closest = math.min(closest, math.sqrt((otherX + x * 1.2) ^ 2 + (otherZ + z * 1.2) ^ 2))
 		end
 		if closest > 250 then
@@ -243,15 +244,14 @@ return function(test)
 		play.put(server, beto, { 60, 0, 200 })
 		play.stop(ana)
 		play.stop(beto)
-		engine:Run(1)
+		engine:Run(3) -- the crown has its own splash
 		check.equal(#drawn(folder(ana, "Effects")), 0, "effects without any reason")
 		play.move(server, beto, 5, 0)
 		engine:Run(0.3)
 		local drops = drawn(folder(ana, "Effects"), "Drop")
 		check.between(#drops, 8, 30, "drops")
-		local Theme = ana:Require("Shared/Config").Theme
 		for _, drop in drops do
-			check.equal(drop.Color, Theme.Cells[play.contender(server, beto).ColorIndex])
+			check.equal(drop.Color, play.tint(server, ana, beto))
 		end
 		check.that(#drawn(folder(ana, "Effects"), "Ripple") > 0, "without ripple")
 		engine:Run(1.2)

@@ -1,8 +1,9 @@
 --!strict
 --[[
 	ArenaController
-	Builds the arena when the client starts. It is created here and not on the server
-	because it is pure decoration: the simulation only knows a radius.
+	Shows the arena of the mode in which the player is. It is created here and not on the
+	server because it is pure decoration: the simulation only knows a radius. Each one is
+	built the first time that it is needed.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,34 +11,37 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 
-local ArenaBlueprint = require(script.Parent.Parent.View.ArenaBlueprint)
-local Parts = require(script.Parent.Parent.View.Parts)
+local ArenaView = require(script.Parent.Parent.View.ArenaView)
+local WorldController = require(script.Parent.WorldController)
+
+local views: { [number]: ArenaView.ArenaView } = {} -- by mode
+local current: ArenaView.ArenaView
 
 local ArenaController = {
-	Priority = 5,
+	Priority = 24,
 }
 
-function ArenaController.Init(_self: any)
-	local arena = Instance.new("Folder")
-	arena.Name = "Arena"
-	for _, piece in ArenaBlueprint.build() do
-		local top = Config.Arena.FloorY + piece.Level * ArenaBlueprint.LEVEL
-		local place = CFrame.new(piece.X, top - Parts.THICKNESS / 2, piece.Z) * CFrame.Angles(0, piece.Angle, 0)
-		if piece.Round then
-			for _, turn in Parts.DISC_TURNS do
-				local part = Parts.disc(piece.Name, piece.Color, piece.Neon)
-				part.Size = Parts.discSize(piece.SizeX / 2)
-				part.CFrame = place * turn
-				part.Parent = arena
-			end
-		else
-			local part = Parts.box(piece.Name, piece.Color, piece.Neon)
-			part.Size = Vector3.new(piece.SizeX, Parts.THICKNESS, piece.SizeZ)
-			part.CFrame = place
-			part.Parent = arena
+local function show(mode: number)
+	local view: ArenaView.ArenaView = views[mode] or ArenaView.new(Config.Modes[mode])
+	views[mode] = view
+	if view ~= current then
+		if current then
+			current:SetParent(nil)
 		end
+		current = view
+		view:SetParent(Workspace)
 	end
-	arena.Parent = Workspace
+end
+
+function ArenaController.Init(_self: any)
+	show(WorldController.Ground.Mode)
+	WorldController.Entered:Connect(function()
+		show(WorldController.Arena)
+	end)
+end
+
+function ArenaController.Update(_self: any, _dt: number)
+	current:Fit(WorldController.Ground:RadiusAt(WorldController.DrawTick))
 end
 
 return ArenaController

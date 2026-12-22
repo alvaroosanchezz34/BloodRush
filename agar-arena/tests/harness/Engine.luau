@@ -16,14 +16,19 @@ local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 
+local layout = require("./layout")
+
 local SERVER_FRAME = 1 / 60
 local UNRELIABLE_LIMIT = 900 -- bytes, as documented for UnreliableRemoteEvent
 local TOP_BAR = 58 -- pixels; interface positions are measured from under it
 local STORE_SECONDS = 0.15 -- that a request to a data store takes
 local CLOSE_SECONDS = 30 -- that a server has to finish when it closes
+local WEB_SECONDS = 0.2 -- that a question to the web services of Roblox takes
+local RECEIPT_SECONDS = 5 -- until Roblox tells again about a purchase that was not granted
 
 local Engine = {
 	PlaceFile = "build/test.rbxl", -- built with Rojo by tests/run.luau
+	DATE = 1799841600, -- a Wednesday, the 13th of January of 2027, at noon
 }
 Engine.__index = Engine
 
@@ -114,6 +119,7 @@ local EVENTS = {
 	UserInputService = { "InputBegan", "InputEnded", "TouchStarted", "TouchMoved", "TouchEnded" },
 	GuiObject = { "MouseEnter", "MouseLeave", "InputBegan", "InputEnded" },
 	GuiButton = { "Activated", "MouseButton1Down", "MouseButton1Up" },
+	TextBox = { "FocusLost" },
 	RemoteEvent = { "OnServerEvent", "OnClientEvent" },
 	UnreliableRemoteEvent = { "OnServerEvent", "OnClientEvent" },
 }
@@ -252,6 +258,15 @@ local function newStore(data: any, name: string, isOrdered: boolean): any
 	return store
 end
 
+-- Waits as a function that yields does.
+local function wait(seconds: number)
+	local thread = coroutine.running()
+	current:Schedule(seconds, function()
+		resume(thread)
+	end)
+	coroutine.yield()
+end
+
 local function installHooks()
 	for className, names in EVENTS do
 		for _, name in names do
@@ -321,8 +336,47 @@ local function installHooks()
 		end
 		return list
 	end)
+	roblox.implementMethod("Players", "GetPlayerByUserId", function(players: any, userId: number)
+		for _, child in players:GetChildren() do
+			if child:IsA("Player") and child.UserId == userId then
+				return child
+			end
+		end
+		return nil
+	end)
 	roblox.implementMethod("Player", "GetNetworkPing", function(player: any)
 		return machineOf(player).Ping
+	end)
+	roblox.implementMethod("Player", "IsFriendsWithAsync", function(player: any, userId: number)
+		wait(WEB_SECONDS)
+		local one, other = math.min(player.UserId, userId), math.max(player.UserId, userId)
+		return current.Friends[`{one} {other}`] == true
+	end)
+
+	roblox.implementProperty("MarketplaceService", "ProcessReceipt", function(service: any)
+		return machineOf(service)._processReceipt
+	end, function(service: any, callback: any)
+		assert(machineOf(service).Kind == "server", "ProcessReceipt was set on a client")
+		machineOf(service)._processReceipt = callback
+	end)
+	roblox.implementMethod(
+		"MarketplaceService",
+		"PromptProductPurchase",
+		function(service: any, player: any, id: number)
+			local client = machineOf(service)
+			assert(client.Kind == "client" and client.Player == player, "a client can only ask its own player")
+			assert(id > 0, "there is no product 0")
+			table.insert(client.Prompts, id)
+		end
+	)
+	roblox.implementMethod("MarketplaceService", "GetProductInfoAsync", function(_: any, id: number, kind: any)
+		wait(WEB_SECONDS)
+		assert(kind == roblox.Enum.InfoType.Product, "only the products are known")
+		assert(id > 0, "there is no product 0")
+		return { Name = `Product {id}`, PriceInRobux = id % 1000 }
+	end)
+	roblox.implementMethod("Workspace", "GetServerTimeNow", function()
+		return current:Time()
 	end)
 
 	roblox.implementMethod("UserInputService", "GetMouseLocation", function(service: any)
@@ -449,6 +503,9 @@ local function environmentFor(machine: any): { [string]: any }
 			clock = function()
 				return current.Now
 			end,
+			time = function()
+				return math.floor(current:Time())
+			end,
 		},
 		print = writer("print"),
 		warn = writer("warn"),
@@ -481,11 +538,13 @@ end
 local Machine = {}
 Machine.__index = Machine
 
--- Changes the source of a configuration module in a copy of the place.
+-- Changes the source of a configuration module in a copy of the place. A pattern has to be
+-- found only once, except in the modes: there it can change all of them.
 local function adjust(place: any, name: string, pattern: string, replacement: string)
 	local module = place:GetService("ReplicatedStorage").Shared.Config[name]
 	local source, changes = string.gsub(module.Source, pattern, replacement)
-	assert(changes == 1, `{pattern} was found {changes} times in Config.{name}`)
+	local wanted = changes == 1 or (name == "Modes" and changes > 1)
+	assert(wanted, `{pattern} was found {changes} times in Config.{name}`)
 	module.Source = source
 end
 
@@ -636,6 +695,7 @@ function Machine.Press(self: any, key: any)
 	self:Hold(key)()
 end
 
+-- Presses a button of the interface, if it is there and nothing covers it.
 function Machine.Click(_self: any, button: any)
 	assert(button:IsA("GuiButton"), `{button:GetFullName()} is not a button`)
 	local instance = button
@@ -643,7 +703,28 @@ function Machine.Click(_self: any, button: any)
 		assert(instance.Visible, `{instance:GetFullName()} is hidden, so it cannot be pressed`)
 		instance = instance.Parent
 	end
+	local reached = layout.reached(instance, button)
+	if reached ~= button then
+		error(`{button:GetFullName()} cannot be pressed: {reached and reached:GetFullName()} is over it`)
+	end
 	signalOf(button, "Activated"):Fire()
+end
+
+-- Scrolls a frame down to `y`, or as far as it goes. Returns where it has stopped.
+function Machine.Scroll(self: any, frame: any, y: number): number
+	assert(frame:IsA("ScrollingFrame"), `{frame:GetFullName()} cannot be scrolled`)
+	local box = layout.find(layout.of(self.Player.PlayerGui.Hud), frame)
+	local last = frame.CanvasSize.Y.Offset - (box.Bottom - box.Top) / box.Scale
+	frame.CanvasPosition = roblox.Vector2.new(0, math.max(math.min(y, last), 0))
+	signalOf(frame, "CanvasPosition changed"):Fire()
+	return frame.CanvasPosition.Y
+end
+
+-- Writes something in a text box, and accepts it.
+function Machine.Type(_self: any, box: any, text: string)
+	assert(box:IsA("TextBox"), `{box:GetFullName()} is not a text box`)
+	box.Text = text
+	signalOf(box, "FocusLost"):Fire(true)
 end
 
 -- Puts a finger on a button. Returns the function that lifts it.
@@ -686,6 +767,8 @@ end
 
 export type Options = {
 	Seed: number?,
+	Date: number?, -- when it starts, in seconds since 1970
+	Friends: { string }?, -- pairs of users, such as "1 2": the lowest number goes first
 	Studio: boolean?,
 	Pellets: number?, -- instead of the ones in the configuration
 	Hazards: boolean?, -- false: without crystals nor whirlpools
@@ -702,14 +785,16 @@ function Engine.new(options: Options?): any
 		table.insert(changes, { "Food", "Count = %d+", `Count = {settings.Pellets}` })
 	end
 	if settings.Hazards == false then
-		table.insert(changes, { "Hazards", "Count = %d+", "Count = 0" })
-		table.insert(changes, { "Hazards", "Orbits = %b{}", "Orbits = {}" })
+		table.insert(changes, { "Modes", "Crystals = %d+", "Crystals = 0" })
+		table.insert(changes, { "Modes", "Whirlpools = %d+", "Whirlpools = 0" })
 	end
 	if settings.Wild == false then
 		table.insert(changes, { "Bots", "Enabled = true", "Enabled = false" })
 	end
 	local self = setmetatable({
 		Now = 0,
+		Date = settings.Date or Engine.DATE,
+		Friends = {},
 		Studio = settings.Studio ~= false,
 		Errors = {}, -- uncaught errors of any script
 		Server = nil :: any,
@@ -724,8 +809,16 @@ function Engine.new(options: Options?): any
 		_clients = {},
 		_tweens = {}, -- by instance and property: the goals of the last one
 	}, Engine)
+	for _, pair in settings.Friends or {} do
+		self.Friends[pair] = true
+	end
 	current = self
 	return self
+end
+
+-- What day and time it is, in seconds since 1970.
+function Engine.Time(self: any): number
+	return self.Date + self.Now
 end
 
 function Engine.Random(self: any): number
@@ -858,6 +951,7 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client.Mouse = screen / 2
 	client.Notch = settings.Notch or roblox.Vector2.zero
 	client.CoreCalls = 0
+	client.Prompts = {} -- products that the player has been asked to pay
 	client.Traffic = {
 		OnServerEvent = { Packets = 0, Bytes = 0, LastArrival = 0 },
 		OnClientEvent = { Packets = 0, Bytes = 0, LastArrival = 0 },
@@ -891,6 +985,36 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client:_runScripts(scripts, "LocalScript")
 	client:_startFrames(1 / (settings.Fps or 60))
 	return client
+end
+
+-- Pays for a product, as when the player accepts the prompt. Roblox tells the server until
+-- it answers that it has been granted, also after the player has left and come back.
+-- Returns what is known about the purchase: `Granted` and how many times it was told.
+function Engine.Pay(self: any, client: any, product: number, purchase: string?): any
+	self._purchases = (self._purchases or 0) + 1
+	local receipt = {
+		PurchaseId = purchase or `purchase-{self._purchases}`,
+		PlayerId = client.Player.UserId,
+		ProductId = product,
+		CurrencySpent = product % 1000,
+		CurrencyType = roblox.Enum.CurrencyType.Robux,
+		PlaceIdWherePurchased = 1,
+	}
+	local state = { Granted = false, Told = 0 }
+	local function tell()
+		local process = self.Server._processReceipt
+		if process and self.Server.Connected then
+			state.Told += 1
+			state.Granted = process(receipt) == roblox.Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		if not state.Granted then
+			self:Schedule(RECEIPT_SECONDS, function()
+				spawn(tell)
+			end)
+		end
+	end
+	spawn(tell)
+	return state
 end
 
 -- Closes the server as Roblox does: it can finish what it has to do and then stops, with

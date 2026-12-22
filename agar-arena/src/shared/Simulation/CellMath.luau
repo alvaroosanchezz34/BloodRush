@@ -35,8 +35,9 @@ function CellMath.reach(radius: number, otherRadius: number): number
 end
 
 -- Ticks that have to pass after dividing before a cell of this radius can join another.
-function CellMath.mergeTicks(radius: number): number
-	return math.round((CELL.Merge.Seconds + CELL.Merge.SecondsPerRadius * radius) * Config.Net.TickRate)
+-- `factor` is the one of the mode (Config.Modes).
+function CellMath.mergeTicks(radius: number, factor: number): number
+	return math.round((CELL.Merge.Seconds + CELL.Merge.SecondsPerRadius * radius) * factor * Config.Net.TickRate)
 end
 
 -- Studs that a half of this radius is launched when a cell divides.

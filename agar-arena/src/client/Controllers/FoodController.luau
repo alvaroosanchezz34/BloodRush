@@ -6,6 +6,9 @@
 	What the player does is anticipated: a pellet goes away as soon as a predicted cell is
 	over it, and the mass that they throw flies at once. If the server does not confirm it,
 	it is undone. This is only about what is seen; the mass comes from the server.
+
+	When the border closes in, the food that it leaves outside goes away. The server does the
+	same with its own and does not tell anybody (see ArenaWorld).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -40,6 +43,8 @@ local FLIGHT_SECONDS = Config.Cell.Throw.FlightTicks / Config.Net.TickRate
 -- send a lost message again.
 local CONFIRMATION_TICKS = 20
 
+local TRIM_TICKS = 10 -- between two looks at what the border has passed over
+
 local field = EventController.Food
 local flights: { Flight } = {}
 local changedTicks: { [number]: number } = {} -- by pellet: when it was thrown for the last time
@@ -49,6 +54,7 @@ local anticipated: { [number]: number } = {} -- by pellet: tick in which the ser
 local doubtful: { [number]: boolean } = {}
 local covered: { number } = {} -- reused in every search
 local checkedTick = 0
+local trimmedTick = 0
 
 local FoodController = {
 	Priority = 25,
@@ -57,6 +63,7 @@ local FoodController = {
 	Flights = flights,
 	PelletEaten = Signal.new(), -- (pellet, x, z, cell?) it leaves its place
 	PelletPlaced = Signal.new(), -- (pellet, landed) it is in a new place, or back in the old one
+	Cleared = Signal.new(), -- nothing of what was there has to be drawn any more
 	FlightStarted = Signal.new(), -- (flight)
 	FlightEnded = Signal.new(), -- (flight) it has landed, or somebody has eaten it
 }
@@ -213,7 +220,26 @@ local function restoreUnconfirmed(now: number)
 	end
 end
 
+local function trim(now: number)
+	local ground = WorldController.Ground
+	if now > trimmedTick + TRIM_TICKS then
+		trimmedTick = now
+		local radius = ground:RadiusAt(now)
+		if radius < ground.Rules.Radius then
+			field:Trim(radius, function(pellet: number)
+				eat(pellet)
+			end)
+		end
+	end
+end
+
 function FoodController.Init(_self: any)
+	EventController.Replaced:Connect(function()
+		for _, known in { flights, changedTicks, anticipated, doubtful } :: { any } do
+			table.clear(known)
+		end
+		FoodController.Cleared:Fire()
+	end)
 	EventController.Bite:Connect(onBite)
 	EventController.Eaten:Connect(onEaten)
 	EventController.Throw:Connect(onThrow)
@@ -224,6 +250,7 @@ function FoodController.Update(_self: any, dt: number)
 	updateFlights(dt)
 	anticipateBites()
 	restoreUnconfirmed(WorldController.DrawTick)
+	trim(WorldController.DrawTick)
 end
 
 return FoodController

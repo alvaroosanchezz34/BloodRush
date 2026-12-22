@@ -17,7 +17,14 @@ return function(test)
 		return copy
 	end
 
-	-- Validates the shipped configuration with one value replaced.
+	-- Validates the shipped configuration after changing something of it.
+	local function problemsAfter(change: (config: any) -> ()): string
+		local config = clone(Config)
+		change(config)
+		return table.concat(ConfigValidator.validate(config), "\n")
+	end
+
+	-- The same with one value replaced.
 	local function problemsWith(path: string, value: any): string
 		local config = clone(Config)
 		local keys = {} :: { any }
@@ -48,13 +55,19 @@ return function(test)
 			Config.Food.Kinds[1].Mass = 1000
 		end)
 		check.throws(function()
-			Config.Theme.Cells[1] = nil
+			Config.Paints[1] = nil
 		end)
 		check.throws(function()
 			Config.Skins[1].Unlock.Value = 0
 		end)
 		check.throws(function()
 			table.insert(Config.Hazards.Whirlpools.Orbits, {})
+		end)
+		check.throws(function()
+			Config.Shop.Chests[1].Odds[5] = 1
+		end)
+		check.throws(function()
+			Config.Modes[2].Round.Prizes[1] = 1e6
 		end)
 	end)
 
@@ -74,7 +87,29 @@ return function(test)
 			{ "Camera.FieldOfView", 180 },
 			{ "Input.Joystick.Deadzone", 1 },
 			{ "Cell.Absorb.MassRatio", 1 },
-			{ "Cell.Split.MaxPieces", 13 },
+			{ "Modes.Classic.MaxPieces", 13, "Modes.1.MaxPieces" },
+			{ "Modes.Classic.Radius", 501, "Modes.1.Radius" }, -- above Arena.Radius
+			{ "Modes.Classic.Food", 1.5, "Modes.1.Food" },
+			{ "Modes.Classic.Crystals", 17, "Modes.1.Crystals" }, -- above Hazards.Crystals.Count
+			{ "Modes.Classic.Whirlpools", 4, "Modes.1.Whirlpools" },
+			{ "Modes.Classic.Population", 31, "Modes.1.Population" }, -- above MaxPlayers
+			{ "Modes.Classic.StartMass", 10, "Modes.1.StartMass" }, -- below Cell.StartMass
+			{ "Modes.Classic.Speed", 0, "Modes.1.Speed" },
+			{ "Modes.Classic.Merge", -1, "Modes.1.Merge" },
+			{ "Modes.Teams.Teams", 9, "Modes.2.Teams" }, -- more than the colours for them
+			{ "Modes.Teams.Round.Seconds", 5, "Modes.2.Round.Seconds" },
+			{ "Modes.Teams.Round.JoinSeconds", 361, "Modes.2.Round.JoinSeconds" }, -- after the end
+			{ "Modes.LastCell.Round.Prizes[2]", 300, "Modes.3.Round.Prizes.2" }, -- more than the winner
+			{ "Shop.Gacha.Ten", 1501 }, -- dearer than one at a time
+			{ "Shop.Gacha.FeaturedShare", 2 },
+			{ "Shop.NewFrom", 0 },
+			{ "Pass.Points", 0 },
+			{ "Pass.Product", -1 },
+			{ "Missions.Day.Count", 7 }, -- more than the kinds that there are
+			{ "Economy.SparksPerExperience", -1 },
+			{ "Economy.Bonus.Weekend", -0.5 },
+			{ "Bots.Wears.Hat", 1.5 },
+			{ "Game.MaxPlayers", 0 },
 			{ "Cell.Merge.PushSpeed", 0 },
 			{ "Cell.Throw.FlightTicks", 1.5 },
 			{ "Food.Thrown.Max", 5 },
@@ -115,8 +150,8 @@ return function(test)
 			{ "Cell.Throw.Cost", 5 }, -- would create mass out of nothing
 			{ "Hazards.Whirlpools.Orbits.1.Distance", 560 }, -- out of the arena
 			{ "Hazards.Whirlpools.Orbits.2.Seconds", 0 },
-			{ "Bots.Total", 31 }, -- above MaxPlayers
-			{ "Bots.StartMass.Min", 10 }, -- smaller than a new cell
+			{ "Bots.StartMass.Min", 0.5 }, -- smaller than a new cell
+			{ "Bots.StartMass.Max", 400 }, -- above MaxMass in some mode
 			{ "Bots.Courage.Min", 0.95 }, -- above Max
 			{ "Bots.Caution.Min", 1.5 },
 			{ "Bots.Ambition.Min", 0 },
@@ -127,11 +162,51 @@ return function(test)
 			{ "Net.MaxPacketBytes", 150 }, -- the cells of one player do not fit
 			{ "Settings.1.Default", 101 }, -- above Max
 			{ "Settings.1.Step", 7 }, -- never gets to Max
+			{ "Modes.2.Id", "Classic" }, -- repeated
+			{ "Modes.2.Teams", 1 }, -- nobody to fight against
+			{ "Modes.3.Round.LastStanding", false }, -- no teams whose mass can be added up
+			{ "Modes.3.Round.Closing.Radius", 420 }, -- it would not close
+			{ "Modes.3.Round.Closing.Seconds", 220 }, -- still moving at the end
+			{ "Modes.3.Whirlpools", 1 }, -- it would end outside
+			{ "Modes.3.Round.Prizes", {} },
+			{ "Theme.Arenas.Frenzy.Aurora", {} },
 			{ "Skins.2.Id", "Classic" }, -- repeated
+			{ "Hats.1.Id", "Classic" }, -- the same, of another kind
 			{ "Skins.1.Unlock.Value", 5 }, -- nothing to wear at the beginning
 			{ "Skins.3.Unlock.Kind", "Luck" }, -- nobody counts it
 			{ "Skins.2.Shapes.1.Width", 2.5 }, -- bigger than the cell
-			{ "Skins.2.Shapes.1.Layer", 3 },
+			{ "Skins.2.Shapes.1.Layer", 7 },
+			{ "Skins.4.Shapes.1.Look", 0.9 }, -- the eyes would leave the cell when it moves
+			{ "Skins.2.Rarity", 6 },
+			{ "Paints.1.Unlock.Value", 5 },
+			{ "Hats.1.Width", 0 },
+			{ "Hats.1.Shapes.1.Layer", 0 }, -- neither over the cell nor under it
+			{ "Trails.1.Glyph", "Nothing" },
+			{ "Trails.1.Gap", 0.01 }, -- too many marks
+			{ "Bursts.1.Glyph", "Nothing" },
+			{ "Bursts.1.Count", 100 },
+			{ "Rarities.1.Refund", 150 }, -- sparks for nothing
+			{ "Rarities.1.Price", 0 },
+			{ "Theme.Rarities", {} },
+			{ "Theme.Chests.GoldChest", {} },
+			{ "Shop.Chests.1.Odds.1", 0.5 }, -- they do not add up to 1
+			{ "Shop.Chests.1.Price", 0 },
+			{ "Shop.Gacha.Guarantees.1.Rarity", 6 }, -- nothing is that rare
+			{ "Shop.Gacha.Collections", {} },
+			{ "Shop.Offers.Day.1.Rarities", {} }, -- nothing to offer
+			{ "Shop.Offers.Day.1.Discount", 1 },
+			{ "Shop.Offers.Day.4.Bundles.1.Price", 300 }, -- as expensive as without the offer
+			{ "Shop.Offers.Week.3.Bundles.1.Goods.1.Kind", "Cake" },
+			{ "Shop.Packs.1.Items.1", "Royal" }, -- it does not say that it comes from there
+			{ "Shop.Welcome.1.Count", 0.5 },
+			{ "Pass.Tiers", 21 }, -- the last one would give nothing
+			{ "Pass.Free.1.Count", 0 },
+			{ "Pass.Seasons.1.Premium.1", "Royal" },
+			{ "Pass.Sparks", 1e9 }, -- nobody can have that many
+			{ "Missions.Day.Kinds.1.Stat", "Jumps" }, -- nobody counts them
+			{ "Missions.Day.Kinds.1.Goals", { 0 } },
+			{ "Economy.LevelUp.Kind", "Ticket" },
+			{ "Economy.Gifts", {} },
 			{ "Sounds.Effects.Eat.Volume", 2 },
 			{ "Sounds.Effects.Eat.Speed", 0 },
 		}
@@ -141,11 +216,70 @@ return function(test)
 		end
 	end)
 
+	test("a cosmetic that nobody could get is reported", function()
+		local function isReported(change: (config: any) -> ())
+			check.that(problemsAfter(change) ~= "", "it was not reported")
+		end
+		-- Missing from its pack or from its season, or in a tier that does not exist.
+		isReported(function(config)
+			table.remove(config.Shop.Packs[1].Items)
+		end)
+		isReported(function(config)
+			config.Pass.Seasons[1].Premium[20] = nil
+		end)
+		isReported(function(config)
+			config.Pass.Seasons[1].Premium[21] = config.Pass.Seasons[1].Premium[20]
+			config.Pass.Seasons[1].Premium[20] = nil
+		end)
+		-- Given twice.
+		isReported(function(config)
+			config.Pass.Seasons[1].Premium[3] = config.Pass.Seasons[1].Premium[20]
+		end)
+		-- A tier with nothing in it.
+		isReported(function(config)
+			config.Pass.Seasons[2].Free[5] = nil
+		end)
+	end)
+
+	test("the first mode must be always open", function()
+		check.that(
+			string.find(
+				problemsAfter(function(config)
+					config.Modes[1].Round = clone(config.Modes[3].Round)
+					config.Modes[1].Whirlpools = 0
+				end),
+				"the first mode must not have rounds",
+				1,
+				true
+			),
+			"it was not reported"
+		)
+	end)
+
 	test("a missing translation is reported", function()
-		for _, key in { "Play", "SkinGalaxy", "SettingMusic", "UnlockKingSeconds" } do
+		for _, key in { "Play", "ItemGalaxy", "SettingMusic", "UnlockKingSeconds" } do
 			local config = clone(Config)
 			config.Text.es[key] = nil
 			check.equal(table.concat(ConfigValidator.validate(config)), `Text.es.{key} is missing`)
+		end
+		-- These depend on a name that is somewhere else, so they are missed in every language.
+		local composed = {
+			"ModeFrenzy",
+			"ModeTeamsText",
+			"Team3",
+			"RarityEpic",
+			"CollectionZoo",
+			"SeasonAbyss",
+			"GoldChest",
+			"NinjaPack",
+			"MissionWins",
+			"ItemGalaxy",
+			"UnlockPack",
+		}
+		for _, key in composed do
+			local config = clone(Config)
+			config.Text.es[key], config.Text.en[key] = nil, nil
+			check.equal(#ConfigValidator.validate(config), 2, `{key} missing in both languages`)
 		end
 	end)
 

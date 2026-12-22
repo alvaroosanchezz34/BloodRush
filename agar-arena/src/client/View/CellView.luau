@@ -1,9 +1,9 @@
 --!strict
 --[[
 	CellView
-	One cell on screen: a faint halo, a dark membrane, the body with the pattern of its
-	skin, a nucleus that leans where the cell is heading and a small shine; plus its name
-	and, when it applies, the ring that protects it and the crown.
+	One cell on screen: a faint halo, a membrane, the body with the pattern of its skin, a
+	nucleus that leans where the cell is heading and a small shine; plus its name and, when it
+	applies, the ring that protects it, the hat and the crown.
 
 	Every layer is a flat shape at its own height (see Canvas). Small cells are drawn with
 	fewer layers: nobody can tell the difference and most cells on screen are small.
@@ -13,14 +13,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Choices = require(Shared.Progress.Choices)
 local CellMath = require(Shared.Simulation.CellMath)
 
 local Canvas = require(script.Parent.Canvas)
 local CrownBlueprint = require(script.Parent.CrownBlueprint)
 local Shape = require(script.Parent.Shape)
+local Ui = require(script.Parent.Ui)
+local Wear = require(script.Parent.Wear)
 local create = require(script.Parent.create)
 local popIn = require(script.Parent.popIn)
-local tone = require(script.Parent.tone)
 
 local THEME = Config.Theme
 local STYLE = THEME.CellStyle
@@ -33,13 +35,16 @@ local GROWTH_RATE = 10 -- how quickly the drawn radius follows the real one (1 /
 local LEAN_RATE = 7
 local DRIFT = 0.035 -- idle movement of the nucleus, as a fraction of the radius
 local MASS_SECONDS = 0.2 -- between two changes of the number of a cell
+local TINT_SECONDS = 0.12 -- the same, of the colour of those that change with time
 
 -- Relative change of size that moves a cell to another place of the stack. Without it, two
 -- cells of almost the same size would swap places again and again.
 local ORDER_TOLERANCE = 0.01
 
--- The crown is worn on the upper edge. It does not grow beyond a point: over a huge king it
--- would hide the cells that are running away from it.
+-- The crown and the hats are worn on the upper edge. They do not grow beyond a point: over a
+-- huge cell they would hide the ones that are running away from it.
+local MAX_HAT_WIDTH = 44 -- studs
+local HAT_TILT = math.rad(7) -- when the cell goes to one side at full speed
 local CROWN_WIDTH = 0.7 -- as a fraction of the diameter
 local MAX_CROWN_WIDTH = 26 -- studs
 local MIN_CROWN_PIXELS = 26
@@ -58,7 +63,7 @@ export type Frame = {
 
 export type Subject = {
 	Id: number,
-	Contender: { Name: string, UserId: number, ColorIndex: number, Skin: number, [any]: any },
+	Contender: Choices.Contender,
 	IsOwn: boolean,
 	Shielded: boolean,
 	X: number,
@@ -78,6 +83,7 @@ export type CellView = typeof(setmetatable(
 		Id: number, -- of the cell being drawn
 		Radius: number, -- radius being drawn
 		Order: number, -- the views with a higher one are drawn over this one
+		Leads: boolean, -- it is the biggest cell of its owner: the one that wears the hat
 		Crowned: boolean,
 		_container: Folder,
 		_halo: Shape.Shape,
@@ -86,9 +92,14 @@ export type CellView = typeof(setmetatable(
 		_body: Shape.Shape,
 		_core: Shape.Shape,
 		_gloss: Shape.Shape,
+		_colors: Wear.Colors,
+		_base: Color3, -- of the body now
+		_tintTime: number, -- when it can change again
 		_pattern: { Shape.Shape }, -- one for each shape of the skin
-		_patternSkin: number, -- the skin and the colour that they have
-		_patternColor: number,
+		_patternSkin: number, -- the skin that they are, and the colour that they have
+		_patternBase: Color3?,
+		_hat: { Shape.Shape }, -- one for each shape of the hat
+		_hatIndex: number,
 		_crown: { Shape.Shape }, -- empty until it is needed
 		_billboard: BillboardGui,
 		_name: TextLabel,
@@ -118,7 +129,7 @@ local function label(font: Enum.Font): TextLabel
 		TextColor3 = THEME.Ui.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, {
-		create("UIStroke", { Color = THEME.Arena.Void, Thickness = 1.5, Transparency = 0.35 }),
+		create("UIStroke", { Color = THEME.Ui.Shade, Thickness = 1.5, Transparency = 0.35 }),
 	})
 end
 
@@ -136,6 +147,7 @@ function CellView.new(subject: Subject): CellView
 		Id = subject.Id,
 		Radius = 0,
 		Order = 0,
+		Leads = false,
 		Crowned = false,
 		_container = container,
 		_halo = Shape.new(container, "Halo", true),
@@ -144,9 +156,14 @@ function CellView.new(subject: Subject): CellView
 		_body = Shape.new(container, "Body", true),
 		_core = Shape.new(container, "Core", true),
 		_gloss = Shape.new(container, "Gloss", true),
+		_colors = Wear.colors(subject.Contender.Outfit, 0),
+		_base = WHITE,
+		_tintTime = 0,
 		_pattern = {} :: { Shape.Shape },
 		_patternSkin = 0,
-		_patternColor = 0,
+		_patternBase = nil :: Color3?,
+		_hat = {} :: { Shape.Shape },
+		_hatIndex = 0,
 		_crown = {} :: { Shape.Shape },
 		_billboard = billboard,
 		_name = name,
@@ -173,7 +190,7 @@ end
 -- Starts drawing `subject`. Views are reused, so everything is set again here.
 function CellView.Show(self: CellView, subject: Subject)
 	self.Id = subject.Id
-	self.Crowned = false
+	self.Leads, self.Crowned = false, false
 	self._subject = subject
 	-- Only a new life grows from nothing: the other cells come out of one that was there,
 	-- or were outside the screen.
@@ -189,38 +206,55 @@ function CellView.Show(self: CellView, subject: Subject)
 	self:Dress()
 end
 
--- Applies the name, the colour and the skin of its owner.
+-- Applies the name and the colours of its owner.
 function CellView.Dress(self: CellView)
 	local contender = self._subject.Contender
-	local color = THEME.Cells[contender.ColorIndex]
-	self._halo:Paint(color, if self._subject.IsOwn then STYLE.OwnHaloTransparency else STYLE.HaloTransparency)
+	local colors = Wear.colors(contender.Outfit, contender.Team)
+	self._colors = colors
+	self._tintTime = 0
+	self._base = colors.Body
+	self._halo:Paint(colors.Glow, if self._subject.IsOwn then STYLE.OwnHaloTransparency else STYLE.HaloTransparency)
 	self._shield:Paint(THEME.Ui.Text, STYLE.ShieldTransparency)
-	self._membrane:Paint(tone(color, -STYLE.MembraneShade))
-	self._body:Paint(color)
-	self._core:Paint(tone(color, STYLE.CoreTint))
+	self._membrane:Paint(colors.Rim)
+	self._body:Paint(colors.Body)
+	self._core:Paint(colors.Core)
 	self._gloss:Paint(WHITE, STYLE.GlossTransparency)
 	self._name.Text = contender.Name
 	self._name.TextColor3 = if contender.UserId == 0 then THEME.Ui.MutedText else THEME.Ui.Text
 	self._container.Name = `Cell {contender.Name}`
 end
 
+-- The colour of the body, for the paints that change with time.
+function CellView._tint(self: CellView, time: number)
+	if self._colors.Cycle and time >= self._tintTime then
+		self._tintTime = time + TINT_SECONDS
+		self._base = Wear.at(self._colors, time)
+		self._body:Paint(self._base)
+	end
+end
+
+-- Replaces some shapes with the ones of another drawing.
+local function remake(shapes: { Shape.Shape }, parent: Instance, name: string, pieces: { any })
+	for _, shape in shapes do
+		shape:Destroy()
+	end
+	table.clear(shapes)
+	for index, piece in pieces do
+		shapes[index] = Shape.new(parent, name, piece.Round)
+	end
+end
+
 -- Prepares the shapes of the skin, only when they are going to be drawn.
-function CellView._weave(self: CellView, skin: number, color: number)
+function CellView._weave(self: CellView, skin: number)
 	local pieces = Config.Skins[skin].Shapes
 	if skin ~= self._patternSkin then
-		for _, shape in self._pattern do
-			shape:Destroy()
-		end
-		table.clear(self._pattern)
-		for index, piece in pieces do
-			self._pattern[index] = Shape.new(self._container, "Pattern", piece.Round)
-		end
-		self._patternSkin, self._patternColor = skin, 0
+		remake(self._pattern, self._container, "Pattern", pieces)
+		self._patternSkin, self._patternBase = skin, nil
 	end
-	if color ~= self._patternColor then
-		self._patternColor = color
+	if self._base ~= self._patternBase then
+		self._patternBase = self._base
 		for index, piece in pieces do
-			self._pattern[index]:Paint(tone(THEME.Cells[color], piece.Tone))
+			self._pattern[index]:Paint(Wear.ink(piece, self._base))
 		end
 	end
 end
@@ -280,9 +314,9 @@ end
 -- Draws the pattern of the skin, turning. Returns the next free height.
 function CellView._drawPattern(self: CellView, frame: Frame, height: number): number
 	local canvas = frame.Canvas
-	local contender = self._subject.Contender
-	local skin = Config.Skins[contender.Skin]
-	self:_weave(contender.Skin, contender.ColorIndex)
+	local worn = self._subject.Contender.Outfit.Skin
+	local skin = Config.Skins[worn]
+	self:_weave(worn)
 	local radius = self.Radius
 	local turn = math.rad(skin.Spin) * (frame.Time + self._phase)
 	local sin, cos = math.sin(turn), math.cos(turn)
@@ -301,6 +335,51 @@ function CellView._drawPattern(self: CellView, frame: Frame, height: number): nu
 		layers = math.max(layers, piece.Layer)
 	end
 	return height + layers * canvas.Step
+end
+
+-- How many layers of a hat are under the cell.
+local function layersUnder(hat: number): number
+	local lowest = 0
+	for _, piece in Config.Hats[hat].Shapes do
+		lowest = math.min(lowest, piece.Layer)
+	end
+	return -lowest
+end
+
+-- Draws one half of the hat: what is under the cell or what is over it. Returns the next free
+-- height.
+function CellView._drawHat(self: CellView, frame: Frame, height: number, isUnder: boolean): number
+	local canvas, index = frame.Canvas, self._subject.Contender.Outfit.Hat
+	local hat = Config.Hats[index]
+	if index ~= self._hatIndex then
+		self._hatIndex = index
+		remake(self._hat, self._container, "Hat", hat.Shapes)
+		for position, piece in hat.Shapes do
+			self._hat[position]:Paint(Wear.ink(piece, WHITE))
+		end
+	end
+	local radius = self.Radius
+	local width = math.min(2 * radius * hat.Width, MAX_HAT_WIDTH)
+	local top = self._z - radius
+	local tilt = HAT_TILT * self._leanX
+	local sin, cos = math.sin(tilt), math.cos(tilt)
+	local base = if isUnder then height + layersUnder(index) * canvas.Step else height - canvas.Step
+	local free = height
+	for position, piece in hat.Shapes do
+		if (piece.Layer < 0) == isUnder then
+			local x = self._x + (piece.X * cos - piece.Z * sin) * width
+			local z = top + (piece.X * sin + piece.Z * cos) * width
+			local level = base + piece.Layer * canvas.Step
+			if piece.Round then
+				self._hat[position]:Disc(canvas, level, x, z, piece.Width / 2 * width, frame.Quality.Discs)
+			else
+				local angle = tilt + math.rad(piece.Angle)
+				self._hat[position]:Box(canvas, level, x, z, piece.Width * width, piece.Length * width, angle)
+			end
+			free = math.max(free, level + canvas.Step)
+		end
+	end
+	return free
 end
 
 function CellView._drawCrown(self: CellView, frame: Frame, height: number): number
@@ -354,7 +433,7 @@ function CellView._write(self: CellView, frame: Frame, pixels: number)
 	if mass ~= self._massShown and self._massTime <= 0 then
 		self._massShown = mass
 		self._massTime = MASS_SECONDS
-		self._mass.Text = tostring(mass)
+		self._mass.Text = Ui.number(mass)
 	end
 end
 
@@ -362,7 +441,7 @@ end
 function CellView.Draw(self: CellView, frame: Frame, height: number): number
 	local canvas = frame.Canvas
 	local radius, x, z = self.Radius, self._x, self._z
-	if not canvas:Shows(x, z, radius * 1.5) then
+	if not canvas:Shows(x, z, radius * 2) then
 		if self._visible then
 			self:Hide(canvas)
 		end
@@ -385,12 +464,21 @@ function CellView.Draw(self: CellView, frame: Frame, height: number): number
 	else
 		self._shield:Hide(canvas)
 	end
+	local isDetailed = pixels >= quality.Pattern
+	local hasCrown = self.Crowned and self._vanishing == nil
+	local hasHat = self.Leads and not hasCrown and isDetailed and self._subject.Contender.Outfit.Hat > 0
+	if hasHat then
+		height = self:_drawHat(frame, height, true)
+	else
+		hideAll(self._hat, canvas)
+	end
+	self:_tint(frame.Time)
 	self._membrane:Disc(canvas, height, x, z, radius, discs)
 	self._body:Disc(canvas, height + step, x, z, radius * STYLE.Body, discs)
 	height += 2 * step
 
-	local skin = Config.Skins[self._subject.Contender.Skin]
-	if pixels >= quality.Pattern and #skin.Shapes > 0 then
+	local skin = Config.Skins[self._subject.Contender.Outfit.Skin]
+	if isDetailed and #skin.Shapes > 0 then
 		height = self:_drawPattern(frame, height)
 	else
 		hideAll(self._pattern, canvas)
@@ -411,7 +499,10 @@ function CellView.Draw(self: CellView, frame: Frame, height: number): number
 	else
 		self._gloss:Hide(canvas)
 	end
-	if self.Crowned and self._vanishing == nil then
+	if hasHat then
+		height = self:_drawHat(frame, height, false)
+	end
+	if hasCrown then
 		height = self:_drawCrown(frame, height)
 	else
 		hideAll(self._crown, canvas)
@@ -425,8 +516,9 @@ function CellView.Hide(self: CellView, canvas: Canvas.Canvas)
 	self._visible = false
 	self._billboard.Enabled = false
 	hideAll({ self._halo, self._shield, self._membrane, self._body, self._core, self._gloss }, canvas)
-	hideAll(self._pattern, canvas)
-	hideAll(self._crown, canvas)
+	for _, shapes in { self._pattern, self._hat, self._crown } do
+		hideAll(shapes, canvas)
+	end
 end
 
 return CellView

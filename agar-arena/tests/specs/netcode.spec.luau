@@ -11,6 +11,7 @@ return function(test)
 	local sandbox = engine:Sandbox()
 	local Config = sandbox:Require("Shared/Config")
 	local Body = sandbox:Require("Shared/Simulation/Body")
+	local Ground = sandbox:Require("Shared/Simulation/Ground")
 	local Intent = sandbox:Require("Shared/Simulation/Intent")
 	local CellTrack = sandbox:Require("Client/Netcode/CellTrack")
 	local PredictedBody = sandbox:Require("Client/Netcode/PredictedBody")
@@ -19,6 +20,7 @@ return function(test)
 	local TickClock = sandbox:Require("Client/Netcode/TickClock")
 
 	local NET = Config.Net
+	local GROUND = Ground.new(1)
 	local QUIET = { Thrown = function() end, Joined = function() end, Drained = function() end }
 
 	-- Every cell is { x, z, mass }.
@@ -83,14 +85,14 @@ return function(test)
 	-- Predictor
 
 	test("prediction gives exactly the same result as the server, whatever the player does", function()
-		local predictor = Predictor.new(QUIET)
+		local predictor = Predictor.new(GROUND, QUIET)
 		local server = body({ 10, 20, 5000 })
 		predictor:Reset(100, server)
 		for tick = 101, 700 do
 			local x, z = 300 * math.cos(tick / 20), 300 * math.sin(tick / 20)
 			local actions = if tick % 90 == 0 then Intent.SPLIT elseif tick % 7 == 0 then Intent.THROW else 0
 			predictor:Step(x, z, actions)
-			Body.step(server, tick, { X = x, Z = z, Actions = actions })
+			Body.step(server, tick, { X = x, Z = z, Actions = actions }, GROUND)
 			local misplaced, changed = predictor:Compare(tick, server)
 			check.equal(misplaced or changed, false, `disagreement on tick {tick}`)
 		end
@@ -102,7 +104,7 @@ return function(test)
 	end)
 
 	test("a correction replays the inputs made since then, actions included", function()
-		local predictor = Predictor.new(QUIET)
+		local predictor = Predictor.new(GROUND, QUIET)
 		predictor:Reset(0, body({ 0, 0, 200 }))
 		for tick = 1, 20 do
 			predictor:Step(500, 0, if tick == 15 then Intent.SPLIT else 0)
@@ -110,12 +112,12 @@ return function(test)
 		-- The server did not receive the first ten inputs.
 		local server = body({ 0, 0, 200 })
 		for tick = 1, 10 do
-			Body.step(server, tick, { X = 0, Z = 0, Actions = 0 })
+			Body.step(server, tick, { X = 0, Z = 0, Actions = 0 }, GROUND)
 		end
 		check.equal((predictor:Compare(10, server)), true)
 		predictor:Replay(10, server)
 		for tick = 11, 20 do
-			Body.step(server, tick, { X = 500, Z = 0, Actions = if tick == 15 then Intent.SPLIT else 0 })
+			Body.step(server, tick, { X = 500, Z = 0, Actions = if tick == 15 then Intent.SPLIT else 0 }, GROUND)
 		end
 		check.equal(predictor.Tick, 20)
 		check.equal(#predictor:Current().Pieces, 2)
@@ -126,7 +128,7 @@ return function(test)
 
 	test("what happens on a tick is only told once, not each time that it is replayed", function()
 		local throws, joins = 0, 0
-		local predictor = Predictor.new({
+		local predictor = Predictor.new(GROUND, {
 			Thrown = function()
 				throws += 1
 			end,
@@ -149,7 +151,7 @@ return function(test)
 
 	test("what happens is told with the tick in which it happens", function()
 		local predictor, told
-		predictor = Predictor.new({
+		predictor = Predictor.new(GROUND, {
 			Thrown = function()
 				told = predictor.Tick
 			end,
@@ -163,11 +165,11 @@ return function(test)
 	end)
 
 	test("the smallest bite of the biggest cell is noticed", function()
-		local predictor = Predictor.new(QUIET)
+		local predictor = Predictor.new(GROUND, QUIET)
 		local server = body({ 0, 0, Config.Cell.MaxMass - 1 })
 		predictor:Reset(0, server)
 		predictor:Step(0, 0, 0)
-		Body.step(server, 1, { X = 0, Z = 0, Actions = 0 })
+		Body.step(server, 1, { X = 0, Z = 0, Actions = 0 }, GROUND)
 		local misplaced, changed = predictor:Compare(1, server)
 		check.equal(changed, false, "after losing mass as expected")
 		Body.setMass(server.Pieces[1], server.Pieces[1].Mass + 1)
@@ -179,7 +181,7 @@ return function(test)
 	end)
 
 	test("losing or gaining a cell is noticed", function()
-		local predictor = Predictor.new(QUIET)
+		local predictor = Predictor.new(GROUND, QUIET)
 		predictor:Reset(0, body({ 0, 0, 100 }, { 50, 0, 100 }))
 		predictor:Step(0, 0, 0)
 		for _, server in { body({ 0, 0, 100 }), body({ 0, 0, 100 }, { 50, 0, 100 }, { -50, 0, 100 }) } do
@@ -188,7 +190,7 @@ return function(test)
 	end)
 
 	test("the history forgets old ticks", function()
-		local predictor = Predictor.new(QUIET)
+		local predictor = Predictor.new(GROUND, QUIET)
 		predictor:Reset(0, body({ 0, 0, 20 }))
 		for _ = 1, 200 do
 			predictor:Step(0.5, 0, 0)
@@ -205,7 +207,7 @@ return function(test)
 
 	-- One that has been running for half a second, without moving.
 	local function predicted(...: { number }): any
-		local prediction = PredictedBody.new(QUIET)
+		local prediction = PredictedBody.new(GROUND, QUIET)
 		prediction:OnSnapshot(100, own(body(...)), nil, 0.1)
 		for _ = 1, 30 do
 			prediction:Update(1 / 60, 0, 0, 0, 0)
@@ -294,6 +296,33 @@ return function(test)
 			check.near(intent.X, 100, 0.02)
 			check.equal(intent.Actions, Intent.THROW)
 		end
+	end)
+
+	test("in another arena the prediction starts again, with its rules", function()
+		local prediction = predicted({ 0, 0, 200 })
+		local fastest = #Config.Modes
+		local ground = Ground.new(fastest)
+		check.that(ground.Rules.Speed > 1, "the last mode is as fast as the first one")
+		prediction:Enter(ground)
+		check.equal(prediction.Active, false, "it goes on with the cells of the other arena")
+		check.equal(next(prediction.Pieces), nil, "cells on screen")
+		check.equal(prediction:Update(1 / 60, 300, 0, 0, 0), nil, "it sends something")
+
+		prediction:OnSnapshot(4000, own(body({ 0, 0, 200 })), nil, 0.1)
+		local server = body({ 0, 0, 200 })
+		Body.copy(prediction._predictor:_entry(4000).Body, server)
+		local from = prediction:Tick()
+		for tick = 4001, from do
+			Body.step(server, tick, prediction._predictor:IntentAt(tick), ground)
+		end
+		for _ = 1, 40 do
+			prediction:Update(1 / 30, 300, 0, 0, 0)
+		end
+		for tick = from + 1, prediction:Tick() do
+			Body.step(server, tick, prediction._predictor:IntentAt(tick), ground)
+		end
+		check.equal(prediction:Newest().Pieces[1].X, server.Pieces[1].X)
+		check.that(server.Pieces[1].X > 20, "it has not moved")
 	end)
 
 	-- CellTrack and SnapshotClock

@@ -1,6 +1,7 @@
 --[[
 	The rules that server and clients share: how cells move, divide, throw mass and join,
-	what the whirlpools do to them and how much a player sees.
+	what the whirlpools do to them, what changes from one mode to another and how much a
+	player sees.
 ]]
 
 local Engine = require("../harness/Engine")
@@ -11,12 +12,25 @@ return function(test)
 	local Config = sandbox:Require("Shared/Config")
 	local Body = sandbox:Require("Shared/Simulation/Body")
 	local CellMath = sandbox:Require("Shared/Simulation/CellMath")
+	local Ground = sandbox:Require("Shared/Simulation/Ground")
 	local Intent = sandbox:Require("Shared/Simulation/Intent")
 	local Sight = sandbox:Require("Shared/Simulation/Sight")
 
 	local CELL = Config.Cell
 	local RADIUS = Config.Arena.Radius
 	local RATE = Config.Net.TickRate
+	local MAX_PIECES = Config.Modes[1].MaxPieces
+	local CLASSIC = Ground.new(1)
+
+	-- The position of a mode in Config.Modes.
+	local function modeOf(id: string): number
+		for index, mode in Config.Modes do
+			if mode.Id == id then
+				return index
+			end
+		end
+		error(`there is no mode {id}`)
+	end
 
 	-- Every cell is { x, z, mass, tick from which it can join }.
 	local function body(...: { number }): any
@@ -27,11 +41,21 @@ return function(test)
 		return group
 	end
 
-	-- Advances `ticks` ticks towards (x, z) from tick `from`. The actions are done once.
-	local function run(group: any, from: number, ticks: number, x: number, z: number, actions: number?, observer: any?)
+	-- Advances `ticks` ticks towards (x, z) from tick `from`. The actions are done once. In
+	-- the first mode, unless the ground of another one is given.
+	local function run(
+		group: any,
+		from: number,
+		ticks: number,
+		x: number,
+		z: number,
+		actions: number?,
+		observer: any?,
+		ground: any?
+	)
 		for tick = from + 1, from + ticks do
 			local intent = { X = x, Z = z, Actions = if tick == from + 1 then actions or 0 else 0 }
-			Body.step(group, tick, intent, observer)
+			Body.step(group, tick, intent, ground or CLASSIC, observer)
 		end
 	end
 
@@ -105,7 +129,7 @@ return function(test)
 				local piece = group.Pieces[1]
 				local x, z = math.cos(math.rad(degrees)), math.sin(math.rad(degrees))
 				for tick = 1, 2100 do
-					Body.step(group, tick, { X = 1200 * x, Z = 1200 * z, Actions = 0 })
+					Body.step(group, tick, { X = 1200 * x, Z = 1200 * z, Actions = 0 }, CLASSIC)
 					check.that(reach(piece) <= RADIUS + 1e-6, `mass {mass} left the arena`)
 				end
 				check.near(reach(piece), RADIUS, 0.01, `mass {mass} at the border`)
@@ -170,7 +194,7 @@ return function(test)
 			run(group, tick - 1, 1, 500, 0, Intent.SPLIT)
 			table.insert(counts, #group.Pieces)
 		end
-		check.equal(table.concat(counts, " "), `2 4 8 {CELL.Split.MaxPieces} {CELL.Split.MaxPieces}`)
+		check.equal(table.concat(counts, " "), `2 4 8 {MAX_PIECES} {MAX_PIECES}`)
 		local slots = {}
 		for _, piece in group.Pieces do
 			check.equal(slots[piece.Slot], nil, "a slot used twice")
@@ -180,17 +204,17 @@ return function(test)
 
 	test("when there is not room for all, the biggest cells divide", function()
 		local places = {}
-		for index = 1, CELL.Split.MaxPieces - 1 do
+		for index = 1, MAX_PIECES - 1 do
 			places[index] = { index * 60 - 240, 0, 100 + index, 1e6 }
 		end
 		local group = body(table.unpack(places))
 		run(group, 0, 1, 0, 500, Intent.SPLIT)
-		check.equal(#group.Pieces, CELL.Split.MaxPieces)
+		check.equal(#group.Pieces, MAX_PIECES)
 		local least = math.huge
 		for _, piece in group.Pieces do
 			least = math.min(least, piece.Mass)
 		end
-		check.near(least, (100 + CELL.Split.MaxPieces - 1) / 2, 0.05, "half of the biggest one")
+		check.near(least, (100 + MAX_PIECES - 1) / 2, 0.05, "half of the biggest one")
 	end)
 
 	test("each half gets the same slot although the masses are not exactly the same", function()
@@ -293,7 +317,7 @@ return function(test)
 		local group = body({ 0, 0, 100 })
 		local radius = group.Pieces[1].Radius
 		for tick = 1, 9 do
-			Body.step(group, tick, { X = 300, Z = 0, Actions = Intent.THROW }, observer)
+			Body.step(group, tick, { X = 300, Z = 0, Actions = Intent.THROW }, CLASSIC, observer)
 		end
 		check.equal(#throws, 1 + math.floor(8 / CELL.Throw.CooldownTicks), "throws in 9 ticks")
 		check.near(group.Pieces[1].Mass, 100 - #throws * CELL.Throw.Cost, 0.1)
@@ -305,7 +329,7 @@ return function(test)
 		table.clear(throws)
 		local edge = RADIUS - 20
 		local several = body({ edge, 0, 60 }, { edge - 60, 0, CELL.Throw.MinMass - 0.1 }, { edge - 120, 0, 60 })
-		Body.step(several, 1, { X = RADIUS + 300, Z = 0, Actions = Intent.THROW }, observer)
+		Body.step(several, 1, { X = RADIUS + 300, Z = 0, Actions = Intent.THROW }, CLASSIC, observer)
 		check.equal(#throws, 2, "cells that throw")
 		for _, throw in throws do
 			check.that(math.sqrt(throw.X ^ 2 + throw.Z ^ 2) <= RADIUS - Config.Food.BorderMargin + 1e-9, "outside")
@@ -315,11 +339,8 @@ return function(test)
 	test("nobody becomes smaller than a new cell by throwing or dividing", function()
 		local group = body({ 0, 0, 90 })
 		for tick = 1, 400 do
-			Body.step(
-				group,
-				tick,
-				{ X = 0, Z = 300, Actions = Intent.THROW + (if tick % 7 == 0 then Intent.SPLIT else 0) }
-			)
+			local actions = Intent.THROW + (if tick % 7 == 0 then Intent.SPLIT else 0)
+			Body.step(group, tick, { X = 0, Z = 300, Actions = actions }, CLASSIC)
 			for _, piece in group.Pieces do
 				check.that(piece.Mass >= CELL.StartMass - 1e-9, `a cell of {piece.Mass}`)
 			end
@@ -328,26 +349,31 @@ return function(test)
 
 	-- The same on both sides
 
-	test("the same intents always give exactly the same result", function()
-		local engine = Engine.new({ Seed = 5 })
-		local client, server = body({ 10, 20, 900 }), body({ 10, 20, 900 })
-		local copy = Body.new()
-		for tick = 1, 900 do
-			local random = engine:Random()
-			local intent = {
-				X = math.cos(tick / 40) * 400,
-				Z = math.sin(tick / 25) * 400,
-				Actions = (if random < 0.02 then Intent.SPLIT else 0) + (if random > 0.7 then Intent.THROW else 0),
-			}
-			Body.step(server, tick, intent)
-			Body.copy(client, copy) -- the client starts again from a copy all the time
-			Body.step(copy, tick, intent)
-			client, copy = copy, client
-		end
-		check.equal(#client.Pieces, #server.Pieces)
-		for index, piece in server.Pieces do
-			for key, value in piece do
-				check.equal(client.Pieces[index][key], value, key)
+	test("the same intents always give exactly the same result, in every mode", function()
+		for mode, rules in Config.Modes do
+			local engine = Engine.new({ Seed = 5 })
+			-- Each side has a ground of its own, that starts to close at the same time.
+			local here, there = Ground.new(mode), Ground.new(mode)
+			here.CloseTick, there.CloseTick = 200, 200
+			local client, server = body({ 10, 20, 900 }), body({ 10, 20, 900 })
+			local copy = Body.new()
+			for tick = 1, 900 do
+				local random = engine:Random()
+				local intent = {
+					X = math.cos(tick / 40) * 400,
+					Z = math.sin(tick / 25) * 400,
+					Actions = (if random < 0.02 then Intent.SPLIT else 0) + (if random > 0.7 then Intent.THROW else 0),
+				}
+				Body.step(server, tick, intent, here)
+				Body.copy(client, copy) -- the client starts again from a copy all the time
+				Body.step(copy, tick, intent, there)
+				client, copy = copy, client
+			end
+			check.equal(#client.Pieces, #server.Pieces, `cells in {rules.Id}`)
+			for index, piece in server.Pieces do
+				for key, value in piece do
+					check.equal(client.Pieces[index][key], value, `{key} in {rules.Id}`)
+				end
 			end
 		end
 	end)
@@ -358,6 +384,87 @@ return function(test)
 		check.equal(#to.Pieces, 1)
 		check.equal(to.NextSlot, from.NextSlot)
 		check.that(to.Pieces[1] ~= from.Pieces[1], "they share a table")
+	end)
+
+	-- The rules of each mode
+
+	test("each mode has its own speed, its own cells and its own wait to join", function()
+		for mode, rules in Config.Modes do
+			local ground = Ground.new(mode)
+			local fast = body({ 0, 0, 200 })
+			run(fast, 0, 60, 900, 0, 0, nil, ground)
+			check.near(speed(fast.Pieces[1]), CellMath.maxSpeed(200) * rules.Speed, 0.2, `speed in {rules.Id}`)
+
+			local group = body({ 0, 0, 9000 })
+			for tick = 1, 6 do
+				run(group, tick - 1, 1, 500, 0, Intent.SPLIT, nil, ground)
+			end
+			check.equal(#group.Pieces, rules.MaxPieces, `cells in {rules.Id}`)
+
+			local pair = body({ 0, 0, 200 })
+			run(pair, 0, 1, 300, 0, Intent.SPLIT, nil, ground)
+			local seconds = CELL.Merge.Seconds + CELL.Merge.SecondsPerRadius * CellMath.radius(100)
+			local waited = (pair.Pieces[1].MergeTick - 1) / RATE
+			check.near(waited, seconds * rules.Merge, 0.02, `wait to join in {rules.Id}`)
+		end
+	end)
+
+	test("each arena ends where its mode says", function()
+		for mode, rules in Config.Modes do
+			local ground = Ground.new(mode)
+			local group = body({ 0, 0, 100 })
+			local throws = {}
+			run(group, 0, 40 * RATE, 2000, 300, 0, nil, ground)
+			check.near(reach(group.Pieces[1]), rules.Radius, 0.01, `border of {rules.Id}`)
+			Body.step(group, 40 * RATE + 1, { X = 2000, Z = 300, Actions = Intent.THROW }, ground, {
+				Joined = function() end,
+				Drained = function() end,
+				Thrown = function(_piece: any, _fromX: number, _fromZ: number, x: number, z: number)
+					table.insert(throws, math.sqrt(x * x + z * z))
+				end,
+			})
+			check.equal(#throws, 1, `throws in {rules.Id}`)
+			check.near(throws[1], rules.Radius - Config.Food.BorderMargin, 1e-6, `it lands inside {rules.Id}`)
+		end
+	end)
+
+	test("only an arena that has to closes, little by little and until the end that it has", function()
+		for mode, rules in Config.Modes do
+			local ground = Ground.new(mode)
+			check.equal(ground:RadiusAt(1e6), rules.Radius, `{rules.Id} before anybody says that it closes`)
+			ground.CloseTick = 1000
+			local closing = rules.Round and rules.Round.Closing
+			if closing == nil then
+				check.equal(ground:RadiusAt(1e6), rules.Radius, `{rules.Id}, that never closes`)
+				continue
+			end
+			check.equal(ground:RadiusAt(1000), rules.Radius, "when it starts")
+			local halfway = 1000 + closing.Seconds * RATE / 2
+			check.near(ground:RadiusAt(halfway), (rules.Radius + closing.Radius) / 2, 1e-9, "half of the time")
+			local last = rules.Radius
+			for tick = 1001, 1000 + closing.Seconds * RATE do
+				local radius = ground:RadiusAt(tick)
+				check.that(radius < last, `it does not close at tick {tick}`)
+				last = radius
+			end
+			check.near(last, closing.Radius, 1e-9, "at the end")
+			check.equal(ground:RadiusAt(1e7), closing.Radius, "a long time after")
+		end
+	end)
+
+	test("a border that closes takes with it whoever is next to it", function()
+		local mode = modeOf("LastCell")
+		local rules = Config.Modes[mode]
+		local ground = Ground.new(mode)
+		ground.CloseTick = 0
+		local radius = CellMath.radius(400)
+		local group = body({ rules.Radius - radius, 0, 400 })
+		local still = { X = rules.Radius - radius, Z = 0, Actions = 0 }
+		for tick = 1, rules.Round.Closing.Seconds * RATE + 60 do
+			Body.step(group, tick, still, ground)
+			check.that(reach(group.Pieces[1]) <= ground:RadiusAt(tick) + 1e-6, `outside at tick {tick}`)
+		end
+		check.near(reach(group.Pieces[1]), rules.Round.Closing.Radius, 1e-6, "where it ends")
 	end)
 
 	-- Sight
@@ -421,30 +528,36 @@ return function(test)
 
 	-- Whirlpools
 
-	local whirlpools = Engine.new({ Changes = { { "Food", "Count = %d+", "Count = 0" } } }):Sandbox()
+	local whirlpools = Engine.new():Sandbox()
 	local Whirlpools = whirlpools:Require("Shared/Simulation/Whirlpools")
 	local WhirlBody = whirlpools:Require("Shared/Simulation/Body")
+	local WhirlGround = whirlpools:Require("Shared/Simulation/Ground")
+	local WATERS = WhirlGround.new(1)
 	local WATER = Config.Hazards.Whirlpools
 
-	test("whirlpools move slowly and never leave the arena", function()
-		check.that(Whirlpools.COUNT > 0, "there are none")
-		for index = 1, Whirlpools.COUNT do
-			local lastX, lastZ = Whirlpools.place(index, 0)
-			for tick = 1, 20 * 60 * RATE, 7 do
-				local x, z = Whirlpools.place(index, tick)
-				check.that(math.sqrt(x * x + z * z) <= RADIUS, "the eye is outside")
-				if tick > 7 then
-					local moved = math.sqrt((x - lastX) ^ 2 + (z - lastZ) ^ 2) / 7 * RATE
-					check.that(moved < 0.6 * CELL.BaseSpeed, `whirlpool {index} moves at {moved} studs per second`)
+	test("whirlpools move slowly and never leave the arena, whatever its size", function()
+		for mode, rules in whirlpools:Require("Shared/Config").Modes do
+			local ground = WhirlGround.new(mode)
+			check.equal(Whirlpools.count(ground), rules.Whirlpools, `whirlpools of {rules.Id}`)
+			for index = 1, Whirlpools.count(ground) do
+				local lastX, lastZ = Whirlpools.place(ground, index, 0)
+				for tick = 1, 20 * 60 * RATE, 7 do
+					local x, z = Whirlpools.place(ground, index, tick)
+					check.that(math.sqrt(x * x + z * z) <= rules.Radius, "the eye is outside")
+					if tick > 7 then
+						local moved = math.sqrt((x - lastX) ^ 2 + (z - lastZ) ^ 2) / 7 * RATE
+						check.that(moved < 0.6 * CELL.BaseSpeed, `whirlpool {index} moves at {moved} studs per second`)
+					end
+					lastX, lastZ = x, z
 				end
-				lastX, lastZ = x, z
 			end
 		end
+		check.that(Whirlpools.count(WATERS) > 0, "there are none in the first mode")
 	end)
 
 	test("the water pulls more and more towards the eye, and nothing outside", function()
-		local x, z = Whirlpools.place(1, 500)
-		local flowX, flowZ, drain, taker = Whirlpools.flow(500, x + WATER.Radius + 0.1, z)
+		local x, z = Whirlpools.place(WATERS, 1, 500)
+		local flowX, flowZ, drain, taker = Whirlpools.flow(WATERS, 500, x + WATER.Radius + 0.1, z)
 		-- Far from the others, that could be near.
 		if flowX == 0 then
 			check.equal(flowZ, 0)
@@ -453,7 +566,7 @@ return function(test)
 		end
 		local lastPull, lastDrain = 0, 0
 		for distance = WATER.Radius - 1, 12, -4 do
-			flowX, flowZ, drain, taker = Whirlpools.flow(500, x + distance, z)
+			flowX, flowZ, drain, taker = Whirlpools.flow(WATERS, 500, x + distance, z)
 			check.that(-flowX > lastPull, `the pull does not grow {distance} studs away`)
 			check.that(drain > lastDrain, `the drain does not grow {distance} studs away`)
 			check.that(flowZ < 0, "it turns the other way")
@@ -463,23 +576,32 @@ return function(test)
 	end)
 
 	test("asking for another tick in between does not change the water", function()
-		local x, z = Whirlpools.place(2, 900)
-		local before = table.concat({ Whirlpools.flow(900, x + 20, z - 10) }, " ")
-		Whirlpools.flow(40, 0, 0)
-		check.equal(table.concat({ Whirlpools.flow(900, x + 20, z - 10) }, " "), before)
+		local x, z = Whirlpools.place(WATERS, 2, 900)
+		local before = table.concat({ Whirlpools.flow(WATERS, 900, x + 20, z - 10) }, " ")
+		Whirlpools.flow(WATERS, 40, 0, 0)
+		check.equal(table.concat({ Whirlpools.flow(WATERS, 900, x + 20, z - 10) }, " "), before)
+	end)
+
+	test("each arena has its own water, also when it is asked for on the same tick", function()
+		local dry = WhirlGround.new(modeOf("LastCell"))
+		local x, z = Whirlpools.place(WATERS, 1, 700)
+		local flowX, flowZ = Whirlpools.flow(WATERS, 700, x + 30, z)
+		check.that(flowX ~= 0 and flowZ ~= 0, "nothing pulls where there is a whirlpool")
+		check.equal(table.concat({ Whirlpools.flow(dry, 700, x + 30, z) }, " "), "0 0 0 0")
+		check.equal((Whirlpools.flow(WATERS, 700, x + 30, z)), flowX, "the other arena has changed it")
 	end)
 
 	-- Puts a cell at a distance from a whirlpool and makes it go straight out. Returns
 	-- whether it has left after `seconds`, and the mass that is left.
 	local function escape(mass: number, distance: number, seconds: number): (boolean, number)
 		local group = WhirlBody.new()
-		local x, z = Whirlpools.place(1, 0)
+		local x, z = Whirlpools.place(WATERS, 1, 0)
 		WhirlBody.add(group, x + distance, z, mass, 0)
 		local piece = group.Pieces[1]
 		for tick = 1, seconds * RATE do
-			local eyeX, eyeZ = Whirlpools.place(1, tick)
+			local eyeX, eyeZ = Whirlpools.place(WATERS, 1, tick)
 			local dx, dz = piece.X - eyeX, piece.Z - eyeZ
-			WhirlBody.step(group, tick, { X = piece.X + dx * 30, Z = piece.Z + dz * 30, Actions = 0 })
+			WhirlBody.step(group, tick, { X = piece.X + dx * 30, Z = piece.Z + dz * 30, Actions = 0 }, WATERS)
 			if math.sqrt(dx * dx + dz * dz) > WATER.Radius then
 				return true, piece.Mass
 			end

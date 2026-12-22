@@ -14,6 +14,7 @@ local Freeze = require(script.Parent.Util.Freeze)
 
 return Freeze.deep({
 	Game = require(script.Game),
+	Modes = require(script.Modes),
 	Arena = require(script.Arena),
 	Cell = require(script.Cell),
 	Food = require(script.Food),
@@ -24,7 +25,20 @@ return Freeze.deep({
 	Camera = require(script.Camera),
 	Input = require(script.Input),
 	Quality = require(script.Quality),
+
+	Rarities = require(script.Rarities),
 	Skins = require(script.Skins),
+	Paints = require(script.Paints),
+	Hats = require(script.Hats),
+	Trails = require(script.Trails),
+	Bursts = require(script.Bursts),
+	Glyphs = require(script.Glyphs),
+
+	Economy = require(script.Economy),
+	Shop = require(script.Shop),
+	Pass = require(script.Pass),
+	Missions = require(script.Missions),
+
 	Settings = require(script.Settings),
 	Progress = require(script.Progress),
 	Sounds = require(script.Sounds),

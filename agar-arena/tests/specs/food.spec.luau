@@ -25,10 +25,12 @@ return function(test)
 	-- of the way until a spec places them.
 	local calm = Engine.new({ Hazards = false }):Sandbox()
 	local ArenaWorld = calm:Require("Server/World/ArenaWorld")
+	local Ground = calm:Require("Shared/Simulation/Ground")
 	local tiny = Engine.new({ Pellets = 3, Hazards = false }):Sandbox()
 	local CellMath = tiny:Require("Shared/Simulation/CellMath")
 	local function smallWorld(): any
-		local world = tiny:Require("Server/World/ArenaWorld").new(random)
+		local ground = tiny:Require("Shared/Simulation/Ground").new(1)
+		local world = tiny:Require("Server/World/ArenaWorld").new(ground, random)
 		for pellet = 1, 3 do
 			world.Food:Place(pellet, -500, pellet * 10)
 		end
@@ -108,8 +110,65 @@ return function(test)
 		end
 	end)
 
+	test("an arena that uses less food keeps the proportion of each kind", function()
+		for mode, rules in Config.Modes do
+			local food = ArenaWorld.new(Ground.new(mode), random).Food
+			local counts, total = {}, 0
+			for pellet = 1, COUNT do
+				if food:Has(pellet) then
+					local kind = Pellets.kind(pellet)
+					counts[kind] = (counts[kind] or 0) + 1
+					total += 1
+					local distance = math.sqrt(food.X[pellet] ^ 2 + food.Z[pellet] ^ 2)
+					check.that(distance < rules.Radius, `food out of the arena of {rules.Id}`)
+				end
+			end
+			check.near(total / COUNT, rules.Food, 0.002, `food of {rules.Id}`)
+			for kind, data in Config.Food.Kinds do
+				check.near(counts[kind] / total, data.Share, 0.002, `share of kind {kind} in {rules.Id}`)
+			end
+		end
+	end)
+
+	test("the border takes away the food that it leaves outside, and no more comes out there", function()
+		local mode = 0
+		for index, rules in Config.Modes do
+			if rules.Round and rules.Round.Closing then
+				mode = index
+			end
+		end
+		check.that(mode > 0, "no arena closes")
+		local ground = Ground.new(mode)
+		local world, other = ArenaWorld.new(ground, random), FoodField.new()
+		for pellet = 1, COUNT do
+			if world.Food:Has(pellet) then
+				other:Place(pellet, world.Food.X[pellet], world.Food.Z[pellet])
+			end
+		end
+		local before = world.Food:Find(0, 0, RADIUS, {})
+		ground.CloseTick = 0
+		addCell(calm, world, 1, 0, 0, 3000)
+		local last = ground.Rules.Round.Closing.Seconds * Config.Net.TickRate
+		for tick = 1, last + 30 do
+			world:Step(tick)
+			for _, bite in take(world, "Bite") do
+				local distance = math.sqrt(bite.X ^ 2 + bite.Z ^ 2)
+				check.that(distance < ground:RadiusAt(tick), "food outside of the border")
+				other:Place(bite.Pellet, bite.X, bite.Z)
+			end
+		end
+		local left = world.Food:Find(0, 0, RADIUS, {})
+		check.that(left < 0.25 * before, `{left} pellets of {before} are left`)
+		check.equal(world.Food:Find(0, 0, ground:RadiusAt(last), {}), left, "pellets inside")
+		-- What a client does by itself, without being told.
+		other:Trim(ground:RadiusAt(last))
+		for pellet = 1, COUNT do
+			check.equal(other:Has(pellet), world.Food:Has(pellet), `pellet {pellet}`)
+		end
+	end)
+
 	test("the food is spread evenly, away from the border and from other food", function()
-		local food = ArenaWorld.new(random).Food
+		local food = ArenaWorld.new(Ground.new(1), random).Food
 		local limit = RADIUS - Config.Food.BorderMargin
 		local inner, quadrants, near = 0, { 0, 0, 0, 0 }, {}
 		for pellet = 1, COUNT do
@@ -160,7 +219,7 @@ return function(test)
 	end)
 
 	test("the arena always has the same amount of food", function()
-		local world = ArenaWorld.new(random)
+		local world = ArenaWorld.new(Ground.new(1), random)
 		for index = 1, 12 do
 			addCell(calm, world, index, 0, 0, START_MASS)
 		end

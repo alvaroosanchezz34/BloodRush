@@ -20,6 +20,7 @@ local Config = require(Shared.Config)
 local InputCodec = require(Shared.Net.InputCodec)
 local SnapshotCodec = require(Shared.Net.SnapshotCodec)
 local Body = require(Shared.Simulation.Body)
+local Ground = require(Shared.Simulation.Ground)
 local Intent = require(Shared.Simulation.Intent)
 
 local Predictor = require(script.Parent.Predictor)
@@ -63,8 +64,8 @@ export type PredictedBody = typeof(setmetatable(
 	PredictedBody
 ))
 
-function PredictedBody.new(observer: Body.Observer): PredictedBody
-	local predictor = Predictor.new(observer)
+function PredictedBody.new(ground: Ground.Ground, observer: Body.Observer): PredictedBody
+	local predictor = Predictor.new(ground, observer)
 	return setmetatable({
 		Active = false,
 		Pieces = {},
@@ -246,6 +247,12 @@ function PredictedBody.Stop(self: PredictedBody)
 	self.Active = false
 	self._pressed = 0
 	table.clear(self.Pieces)
+end
+
+-- The next cells will be in another arena.
+function PredictedBody.Enter(self: PredictedBody, ground: Ground.Ground)
+	self:Stop()
+	self._predictor.Ground = ground
 end
 
 return PredictedBody

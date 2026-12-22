@@ -1,11 +1,12 @@
 --!strict
 --[[
 	Whirlpools
-	Where the whirlpools are and what they do to a cell. It only depends on the tick, so
-	nothing about them is ever sent and the client can predict their pull exactly.
+	Where the whirlpools of an arena are and what they do to a cell. It only depends on the
+	tick, so nothing about them is ever sent and the client can predict their pull exactly.
 ]]
 
 local Config = require(script.Parent.Parent.Config)
+local Ground = require(script.Parent.Ground)
 
 local WHIRLPOOLS = Config.Hazards.Whirlpools
 local ORBITS = WHIRLPOOLS.Orbits
@@ -15,34 +16,41 @@ local CALM = 10 -- studs around the centre where the water turns more and more s
 local TURN = 2 * math.pi
 
 local Whirlpools = {
-	COUNT = #ORBITS,
+	MAX = #ORBITS, -- in any arena
 }
 
--- Places on the last tick that was asked for: all the cells of a tick ask for the same.
+-- Places on the last tick that was asked for: all the cells of an arena ask for the same.
+local knownGround: Ground.Ground? = nil
 local knownTick = -1
 local placesX: { number } = table.create(#ORBITS, 0)
 local placesZ: { number } = table.create(#ORBITS, 0)
 
-function Whirlpools.place(index: number, tick: number): (number, number)
+function Whirlpools.count(ground: Ground.Ground): number
+	return math.min(ground.Rules.Whirlpools, #ORBITS)
+end
+
+function Whirlpools.place(ground: Ground.Ground, index: number, tick: number): (number, number)
 	local orbit = ORBITS[index]
 	local seconds = tick / TICK_RATE
 	local angle = TURN * (orbit.Phase + seconds / orbit.Seconds)
 	local distance = orbit.Distance + orbit.Sway * math.sin(TURN * seconds / orbit.SwaySeconds)
+	distance *= ground.Rules.Radius / Config.Arena.Radius -- a smaller arena has smaller orbits
 	return distance * math.cos(angle), distance * math.sin(angle)
 end
 
 -- What the water does at (x, z): the speed at which it drags a cell, the fraction of mass
 -- per second that it takes from it and which whirlpool takes it (0 when none does).
-function Whirlpools.flow(tick: number, x: number, z: number): (number, number, number, number)
-	if tick ~= knownTick then
-		knownTick = tick
-		for index = 1, #ORBITS do
-			placesX[index], placesZ[index] = Whirlpools.place(index, tick)
+function Whirlpools.flow(ground: Ground.Ground, tick: number, x: number, z: number): (number, number, number, number)
+	local count = Whirlpools.count(ground)
+	if tick ~= knownTick or ground ~= knownGround then
+		knownTick, knownGround = tick, ground
+		for index = 1, count do
+			placesX[index], placesZ[index] = Whirlpools.place(ground, index, tick)
 		end
 	end
 
 	local flowX, flowZ, drain, drainedBy = 0, 0, 0, 0
-	for index = 1, #ORBITS do
+	for index = 1, count do
 		local dx, dz = placesX[index] - x, placesZ[index] - z
 		local squared = dx * dx + dz * dz
 		if squared < RADIUS * RADIUS then

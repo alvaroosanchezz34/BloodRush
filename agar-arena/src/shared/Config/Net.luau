@@ -45,7 +45,9 @@ return {
 	RateLimits = {
 		PlayerInput = { Rate = 45, Burst = 45 },
 		RequestSpawn = { Rate = 1, Burst = 3 },
+		ChooseMode = { Rate = 0.5, Burst = 4 },
 		SaveChoice = { Rate = 4, Burst = 12 },
+		Trade = { Rate = 2, Burst = 8 },
 		DevCommand = { Rate = 10, Burst = 10 },
 	},
 }

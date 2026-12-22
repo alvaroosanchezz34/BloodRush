@@ -1,17 +1,20 @@
 --!strict
 --[[
 	Config.Bots
-	Wild cells: they keep the arena alive when there are few players, and leave as players
-	arrive. They follow the same rules and see no more than a player does. They are
-	presented as creatures, never as people.
+	Wild cells: they keep the arenas alive when there are few players, and leave as players
+	arrive (Population in Config.Modes says how many there are). They follow the same rules
+	and see no more than a player does. They are presented as creatures, never as people.
 ]]
 
 return {
 	Enabled = true,
-	Total = 24, -- wild cells and players together; never more than Game.MaxPlayers
 
 	RespawnSeconds = { Min = 3, Max = 9 },
-	StartMass = { Min = 20, Max = 120 }, -- so that they are not all the same
+	StartMass = { Min = 1, Max = 6 }, -- times the one of the mode, so that they differ
+
+	-- How many of them wear each kind of cosmetic, and the highest rarity that they do.
+	Wears = { Skin = 0.85, Hat = 0.3, Trail = 0.15 },
+	BestRarity = 2,
 
 	-- Each one decides what to do every few ticks.
 	ThinkTicks = 6,

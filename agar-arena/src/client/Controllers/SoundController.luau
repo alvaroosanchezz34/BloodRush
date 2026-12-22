@@ -175,8 +175,9 @@ function SoundController.Update(_self: any, dt: number)
 	end
 
 	local closest = 0
-	for index = 1, Whirlpools.COUNT do
-		local x, z = Whirlpools.place(index, WorldController.DrawTick)
+	local ground = WorldController.Ground
+	for index = 1, Whirlpools.count(ground) do
+		local x, z = Whirlpools.place(ground, index, WorldController.DrawTick)
 		local dx, dz = x - CameraController.X, z - CameraController.Z
 		local distance = math.sqrt(dx * dx + dz * dz)
 		closest = math.max(closest, 1 - distance / (WHIRLPOOL_RADIUS * 2))

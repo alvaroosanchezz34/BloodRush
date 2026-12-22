@@ -3,7 +3,7 @@
 	WindowView
 	The frame that all the windows share: a title, a button to close it and a content that
 	can be scrolled when the screen is not tall enough. A window that is wider than the
-	screen is reduced.
+	screen is reduced, and also a little when that is enough to see all of it.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,6 +19,7 @@ local FONTS = Config.Theme.Fonts
 local MARGIN = 20 -- to the edges of the screen
 local TITLE_HEIGHT = 60
 local BOTTOM = 18 -- between the content and the lower edge
+local LEAST_SCALE = 0.86 -- to which a window is reduced so that its height fits
 
 export type WindowView = {
 	Frame: Frame,
@@ -26,6 +27,7 @@ export type WindowView = {
 	Close: TextButton,
 	Open: () -> (),
 	Fit: (screen: Vector2) -> (), -- the size of the canvas has changed
+	SetHeight: (height: number) -> (), -- of the content
 }
 
 local WindowView = {}
@@ -35,6 +37,7 @@ function WindowView.new(parent: Instance, name: string, width: number, height: n
 	local scale = Instance.new("UIScale")
 	local fitted = 1 -- scale with which it fits in the screen
 	local wanted = TITLE_HEIGHT + height + BOTTOM
+	local available: Vector2? = nil -- the canvas without the margins
 	local content: ScrollingFrame = create("ScrollingFrame", {
 		Name = "Content",
 		Position = UDim2.fromOffset(24, TITLE_HEIGHT),
@@ -98,6 +101,14 @@ function WindowView.new(parent: Instance, name: string, width: number, height: n
 		close,
 		content,
 	})
+	local function fit()
+		if available then
+			local byHeight = math.max(available.Y / wanted, LEAST_SCALE)
+			fitted = math.min(available.X / width, byHeight, 1)
+			scale.Scale = fitted
+			frame.Size = UDim2.fromOffset(width, math.min(wanted, available.Y / fitted))
+		end
+	end
 	return {
 		Frame = frame,
 		Content = content,
@@ -108,9 +119,13 @@ function WindowView.new(parent: Instance, name: string, width: number, height: n
 			Ui.pop(scale, fitted)
 		end,
 		Fit = function(screen: Vector2)
-			fitted = math.min((screen.X - 2 * MARGIN) / width, 1)
-			scale.Scale = fitted
-			frame.Size = UDim2.fromOffset(width, math.min(wanted, (screen.Y - 2 * MARGIN) / fitted))
+			available = screen - 2 * Vector2.new(MARGIN, MARGIN)
+			fit()
+		end,
+		SetHeight = function(newHeight: number)
+			wanted = TITLE_HEIGHT + newHeight + BOTTOM
+			content.CanvasSize = UDim2.fromOffset(0, newHeight)
+			fit()
 		end,
 	}
 end

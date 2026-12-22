@@ -1,9 +1,10 @@
 --!strict
 --[[
 	ArenaCodec
-	Binary format of the message that tells a client, once, what there is in the arena
-	besides cells: every pellet and every crystal, in order, each one with its place (see
-	Position) or nowhere. From then on it only hears about the changes (see EventCodec).
+	Binary format of the message that tells a client what there is in its arena besides
+	cells: every pellet and every crystal, in order, each one with its place (see Position)
+	or nowhere. It gets one when it enters and when the arena starts over; from then on it
+	only hears about the changes (see EventCodec).
 ]]
 
 local Crystals = require(script.Parent.Parent.Simulation.Crystals)
@@ -36,7 +37,10 @@ function ArenaCodec.encode(food: FoodField.FoodField, crystals: Crystals.Crystal
 	return packet
 end
 
+-- Replaces whatever there was.
 function ArenaCodec.decode(packet: buffer, food: FoodField.FoodField, crystals: Crystals.Crystals)
+	food:Clear()
+	crystals:Clear()
 	for pellet = 1, Pellets.COUNT do
 		local offset = (pellet - 1) * Position.BYTES
 		if not Position.isNowhere(packet, offset) then

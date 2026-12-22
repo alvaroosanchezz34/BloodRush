@@ -6,7 +6,8 @@
 	The server tells it a little before the screen gets there, because the other cells are
 	drawn slightly in the past: each event waits for its tick. What happens to the player's
 	own cells is shown at once. It also keeps the food and the crystals, which only change
-	because of these events.
+	because of these events, or all at once when the player goes to another arena and when a
+	round starts.
 
 	Every signal gives the event, with the fields that are listed in EventCodec. "Absorb" has
 	two more: Cell, the one that has disappeared, and Eater. Any of them can be nil when it
@@ -18,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local ArenaCodec = require(Shared.Net.ArenaCodec)
 local EventCodec = require(Shared.Net.EventCodec)
+local Choices = require(Shared.Progress.Choices)
 local CellId = require(Shared.Simulation.CellId)
 local Crystals = require(Shared.Simulation.Crystals)
 local FoodField = require(Shared.Simulation.FoodField)
@@ -37,6 +39,7 @@ local EventController = {
 	Ready = false, -- the server has sent the arena
 	Food = food,
 	Crystals = crystals,
+	Replaced = Signal.new(), -- the food and the crystals are others: all of them have changed
 	Bite = Signal.new(),
 	Eaten = Signal.new(),
 	Throw = Signal.new(),
@@ -78,10 +81,18 @@ local function isUrgent(event: Event): boolean
 end
 
 function EventController.Init(_self: any)
+	WorldController.Entered:Connect(function()
+		table.clear(waiting)
+		food:Clear()
+		crystals:Clear()
+		EventController.Ready = false
+		EventController.Replaced:Fire()
+	end)
 	onWorldEvent("Arena", function(packet: buffer)
 		table.clear(waiting) -- the arena already includes it
 		ArenaCodec.decode(packet, food, crystals)
 		EventController.Ready = true
+		EventController.Replaced:Fire()
 	end)
 	onWorldEvent("Events", function(packet: buffer)
 		if not EventController.Ready then
@@ -98,7 +109,7 @@ function EventController.Init(_self: any)
 		end
 	end)
 	WorldController.OwnJoined:Connect(function(slot: number, intoSlot: number)
-		local me = WorldController.Me :: WorldController.Contender
+		local me = WorldController.Me :: Choices.Contender
 		release({
 			Kind = "Absorb",
 			Tick = WorldController.Prediction:Tick(),

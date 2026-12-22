@@ -25,7 +25,11 @@ local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
 
 local HALO_HEIGHT = ArenaBlueprint.LEVEL -- just over the food
+local TRAIL_LEVELS = 9 -- layers between the halos and the cells, for the trails
 local CRYSTAL_RADIUS = Config.Hazards.Crystals.Radius
+-- How much bigger another cell of the same player has to be to take the hat from the one
+-- that wears it.
+local LEAD_MARGIN = 1.04
 
 -- Names take about the same fraction of any screen, within what is comfortable to read.
 local TEXT_FRACTION = 0.018
@@ -50,11 +54,15 @@ local viewOf: { [WorldController.Cell]: CellView.CellView } = {}
 local pool: { CellView.CellView } = {}
 local crystalViews: { CrystalView.CrystalView } = {}
 local stack: { any } = {} -- cells and crystals, from bottom to top
+local leaders: { [number]: WorldController.Cell } = {}
 
 local CellViewController = {
 	Priority = 40,
+	HALO_HEIGHT = HALO_HEIGHT,
+	TRAIL_LEVELS = TRAIL_LEVELS,
 	Folder = folder,
 	Top = HALO_HEIGHT, -- first height that is above every cell
+	Leaders = leaders, -- by owner: their biggest cell of the ones that are known
 }
 
 local function takeView(cell: WorldController.Cell): CellView.CellView
@@ -96,23 +104,33 @@ local function onContenderChanged(contender: WorldController.Contender)
 	end
 end
 
-local function updateCells(dt: number)
+-- Only the biggest cell of each player wears the hat, or the crown.
+local function chooseLeaders()
+	table.clear(leaders)
+	for cell, view in viewOf do
+		local leader = leaders[cell.Owner]
+		local weight = view.Radius * (if view.Leads then LEAD_MARGIN else 1)
+		if leader == nil or weight > leader.Radius * (if viewOf[leader].Leads then LEAD_MARGIN else 1) then
+			leaders[cell.Owner] = cell
+		end
+	end
 	local king = RankingController.Ranking.King
-	local kingRadius = 0
+	for cell, view in viewOf do
+		view.Leads = leaders[cell.Owner] == cell
+		view.Crowned = view.Leads and cell.Owner == king
+	end
+end
+
+local function updateCells(dt: number)
 	for cell, view in viewOf do
 		if not view:Animate(dt) then
 			view:Hide(canvas)
 			viewOf[cell] = nil
 			table.remove(views, table.find(views, view))
 			table.insert(pool, view)
-		elseif cell.Owner == king then
-			kingRadius = math.max(kingRadius, view.Radius)
 		end
 	end
-	-- Only the biggest cell of the king wears the crown.
-	for cell, view in viewOf do
-		view.Crowned = cell.Owner == king and view.Radius == kingRadius
-	end
+	chooseLeaders()
 end
 
 -- True when some own cell is big enough to be shattered by a crystal.
@@ -182,7 +200,7 @@ function CellViewController.Update(self: any, dt: number)
 	frame.Names = not ScreenController.Dimmed and ProfileController:Setting("Names") == 1
 	frame.Masses = not ScreenController.Dimmed and ProfileController:Setting("Masses") == 1
 	frame.Time += dt
-	local height = HALO_HEIGHT + canvas.Step
+	local height = HALO_HEIGHT + (1 + TRAIL_LEVELS) * canvas.Step
 	for _, view in stack do
 		if view.Hit then
 			height = view:Draw(canvas, height, HALO_HEIGHT, frame.Time, frame.Quality.Discs)
