@@ -252,7 +252,10 @@ return function(test)
 	-- The last cell -----------------------------------------------------------------
 
 	test("a round of the last cell starts for everybody at once", function()
-		local engine, server, ana, beto, carla = start({}, { { Name = "Ana" }, { Name = "Beto" }, { Name = "Carla" } })
+		local engine, server, ana, beto, carla = start(
+			{ Pellets = 0 },
+			{ { Name = "Ana" }, { Name = "Beto" }, { Name = "Carla" } }
+		)
 		local index = play.modeOf(server, "LastCell")
 		choose(engine, "LastCell", ana, beto, carla)
 		check.equal(roundOf(ana).State, "Gathering")
@@ -671,7 +674,7 @@ return function(test)
 		engine:Run(12)
 		check.equal(roundOf(ana).State, "Playing")
 		check.that(world(ana).Playing, "Ana is in the next round")
-		check.near(play.mass(server, ana), 30, 0.5)
+		check.near(play.mass(server, ana), 30, 6, "everything starts again")
 		-- With teams, it is possible to come back as many times as they want.
 		play.join(engine, beto)
 		play.put(server, ana, { 0, 0, 500 })

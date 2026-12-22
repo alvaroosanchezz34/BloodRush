@@ -190,9 +190,7 @@ return function(test)
 		play.join(engine, ana, beto, carla)
 		local places = {}
 		for index = 1, 6 do
-			-- Not exactly the same: they get smaller at slightly different moments, and when
-			-- two of them look equal it is their number what decides.
-			places[index] = { index * 40 - 140, 60, 100 - index / 100 }
+			places[index] = { index * 40 - 140, 60, 100 }
 		end
 		play.put(server, ana, { 0, 0, 100 })
 		play.put(server, beto, table.unpack(places))
@@ -222,9 +220,9 @@ return function(test)
 		for turn = 1, 10 do
 			play.put(server, carla, { if turn % 2 == 0 then 400 else 60, -30, 100 })
 			-- And of two that are almost equal, now one and now the other is a bit bigger.
-			for _ = 1, 2 do
+			for step = 1, 2 do
 				for index, piece in play.colony(server, beto).Pieces do
-					piece.Mass += if (turn + index) % 2 == 0 then 0.6 else -0.6
+					piece.Mass = if (step + index) % 2 == 0 then 100.6 else 99.4
 				end
 				engine:Run(0.2)
 			end

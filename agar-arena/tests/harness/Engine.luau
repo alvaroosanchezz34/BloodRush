@@ -37,6 +37,19 @@ local current: any -- the running engine; the hooks installed in Lune are global
 
 -- Events and threads ---------------------------------------------------------
 
+-- Numbers from 0 to 1 that look random and are always the same ones for the same seed.
+local function newLuck(seed: number): () -> number
+	return function()
+		seed = seed * 16807 % 2147483647
+		return seed / 2147483647
+	end
+end
+
+-- Another series of them, that does not follow the one from which it comes.
+local function branch(luck: () -> number): () -> number
+	return newLuck(math.floor(luck() * 46340) * 46340 + math.floor(luck() * 46340) + 1)
+end
+
 local function resume(thread: thread, ...: any)
 	local ok, err = coroutine.resume(thread, ...)
 	if not ok then
@@ -409,7 +422,11 @@ local function installHooks()
 					engine:Schedule(info.Time, function()
 						for property, value in goals do
 							if tweens[property] == goals then
-								instance[property] = value
+								local ok, reason = pcall(function()
+									instance[property] = value
+								end)
+								-- In Roblox, what has been destroyed can still be changed.
+								assert(ok or string.find(tostring(reason), "destroyed", 1, true), reason)
 							end
 						end
 					end)
@@ -516,9 +533,10 @@ local function environmentFor(machine: any): { [string]: any }
 		warn = writer("warn"),
 		Random = {
 			new = function()
+				local luck = branch(current._luck)
 				return {
 					NextNumber = function()
-						return current:Random()
+						return luck()
 					end,
 				}
 			end,
@@ -807,7 +825,7 @@ function Engine.new(options: Options?): any
 		Data = settings.Data or Engine.newData(),
 		_place = placeContents,
 		_changes = changes,
-		_seed = settings.Seed or 1,
+		_luck = newLuck(settings.Seed or 1),
 		_queue = {}, -- pending callbacks, the next one last
 		_signals = {},
 		_machines = {},
@@ -827,8 +845,7 @@ function Engine.Time(self: any): number
 end
 
 function Engine.Random(self: any): number
-	self._seed = self._seed * 16807 % 2147483647
-	return self._seed / 2147483647
+	return self._luck()
 end
 
 function Engine.Schedule(self: any, delay: number, callback: () -> ())
@@ -878,8 +895,8 @@ function Engine._send(
 	traffic.Packets += 1
 	traffic.Bytes += bytes
 
-	local arrival = self.Now + client.Ping / 2 + client.Jitter * self:Random()
-	local lost = self:Random() < client.Loss
+	local arrival = self.Now + client.Ping / 2 + client.Jitter * client._luck()
+	local lost = client._luck() < client.Loss
 	if reliable then
 		-- Lost packets are sent again, and nothing overtakes them.
 		if lost then
@@ -957,6 +974,8 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client.Notch = settings.Notch or roblox.Vector2.zero
 	client.CoreCalls = 0
 	client.Prompts = {} -- products that the player has been asked to pay
+	-- Of its own, because the server does not always go through its players in the same order.
+	client._luck = branch(self._luck)
 	client.Traffic = {
 		OnServerEvent = { Packets = 0, Bytes = 0, LastArrival = 0 },
 		OnClientEvent = { Packets = 0, Bytes = 0, LastArrival = 0 },

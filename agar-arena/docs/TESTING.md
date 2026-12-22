@@ -20,7 +20,9 @@ lune run tests/run.luau part=1/4
 
 The specs build the place with Rojo and run its real scripts on an emulated Roblox: one server and up to 30 clients in the same process, joined by a network with delay, jitter and loss, with data stores that can fail. They cover the rules, the modes and their rounds, the packets, cheating attempts, prediction, wild cells, the economy, purchases that fail half way, what is saved, what each screen says, where each shape is drawn and which sound is played. They have also been run once with a copy of the stand-in that delivers events late, as `Workspace.SignalBehavior = Deferred` does, and all of them passed: the game does not depend on that setting.
 
-They were tested too: 284 faults were introduced in the game, one at a time, to see whether some spec noticed. Those that nobody noticed led to new specs.
+They were tested too: 284 faults were introduced in the game, one at a time, to see whether some spec noticed. Those that nobody noticed led to new specs. And they do not depend on luck: what is random comes from a seed, so that what fails can be repeated, and they have passed with other seeds too.
+
+`chaos.spec` is different: its players touch anything at any moment, while others come and go, a month ends and purchases and data stores fail. Every few seconds each client has to have what the server knows, and in the end everybody has to be able to play again. To look for more, change its seeds.
 
 They cannot tell how the game looks, sounds, feels or performs. That needs Studio.
 

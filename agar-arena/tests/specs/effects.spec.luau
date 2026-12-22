@@ -291,9 +291,10 @@ return function(test)
 		for level = 1, 3 do
 			profile:Choose("Quality", level)
 			engine:Run(1)
+			local others = #drawn(folder(ana, "Effects"), "Drop") -- a crystal can be near
 			ana:Require("Client/Controllers/EffectsController"):Splash(0, 0, 10, roblox.Color3.new(1, 1, 1), 40)
 			engine:Run(0.05)
-			local drops = #drawn(folder(ana, "Effects"), "Drop")
+			local drops = #drawn(folder(ana, "Effects"), "Drop") - others
 			check.that(drops > dropsBefore, `level {level} throws {drops} drops and the one before {dropsBefore}`)
 			dropsBefore = drops
 			local cells = #drawn(folder(ana, "Cells"))

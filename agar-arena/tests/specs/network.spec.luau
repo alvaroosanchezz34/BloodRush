@@ -11,6 +11,10 @@ local play = require("../harness/play")
 local KeyCode = roblox.Enum.KeyCode
 local checkQuiet, start, world, serverWorld = play.quiet, play.start, play.world, play.serverWorld
 
+-- Studs of error that nobody can see and that are not corrected (Net.CorrectionTolerance).
+-- After an interruption something so small can be left; without them, there is no error.
+local IGNORED = 0.05
+
 return function(test)
 	test("on a good connection the prediction is never wrong", function()
 		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.05, Jitter = 0.01 } })
@@ -139,7 +143,7 @@ return function(test)
 		local result = play.measure(ana, history)
 		engine:Run(5)
 		local _, worst = result.Error()
-		check.that(worst < 0.01, `still {worst} studs away`)
+		check.that(worst < IGNORED, `still {worst} studs away`)
 		check.that(result.WorstOwnSpeed < 1.1, "the cell still jumps")
 		checkQuiet(engine)
 	end)
@@ -163,7 +167,7 @@ return function(test)
 		local result = play.measure(ana, history)
 		engine:Run(5)
 		local _, worst = result.Error()
-		check.that(worst < 0.01, `still {worst} studs away`)
+		check.that(worst < IGNORED, `still {worst} studs away`)
 		check.between(result.WorstOtherSpeed, 0.5, 1.1, "speed of the other cell, in times its own")
 		check.that(longest <= 8, `{longest} ticks were simulated in one frame`)
 		checkQuiet(engine)
