@@ -93,6 +93,13 @@ def bell(number, seconds, brightness=1.0):
     return body * fade(t, 0.003, seconds / 4.5)
 
 
+def horn(number, seconds):
+    """A soft horn, which gets brighter while it grows."""
+    t = clock(seconds)
+    swell = np.minimum(t / 0.08, 1) * np.minimum((seconds - t) / (0.45 * seconds), 1)
+    return sum(np.sin(2 * np.pi * k * note(number) * t) * swell / k ** (3 - 1.3 * swell) for k in range(1, 9))
+
+
 # Effects -------------------------------------------------------------------------
 
 
@@ -158,6 +165,34 @@ def crown():
 def level():
     notes = [(0, 67, 0.8), (0.1, 74, 0.8), (0.24, 79, 1.0), (0.24, 83, 0.45), (0.24, 71, 0.5)]
     return echo(join(*[(at, volume * bell(number, 1.1, 0.6)) for at, number, volume in notes]), 1.1, 0.3, 13)
+
+
+def round_starts():
+    notes = [(0, 57, 0.3, 0.8), (0.26, 64, 1.0, 1.0), (0.26, 57, 1.0, 0.5)]
+    return echo(join(*[(at, volume * horn(number, seconds)) for at, number, seconds, volume in notes]), 0.9, 0.3, 14)
+
+
+def victory():
+    melody = [(0, 62, 0.24), (0.15, 66, 0.24), (0.3, 69, 0.24)]
+    horns = [(at, 1.4 * horn(number, seconds)) for at, number, seconds in melody]
+    horns += [(0.45, 0.6 * horn(number, 1.3)) for number in (74, 69, 66)]
+    sparks = [(0.5 + 0.09 * index, 0.28 * bell(number, 0.9, 0.6)) for index, number in enumerate((86, 90, 93, 98))]
+    return echo(join(*horns, *sparks), 1.3, 0.32, 15)
+
+
+def opens():
+    """The lid of a chest: a knock and a breath of air that shines."""
+    t = clock(0.18)
+    knock = tone(glide(230, 88, t, 42), t) * fade(t, 0.002, 0.035)
+    knock += hiss(t.size, 350, 2200, 16) * fade(t, 0.001, 0.012) * 0.4
+    t = clock(0.5)
+    air = hiss(t.size, 1500, 7500, 17) * fade(t, 0.12, 0.09) * 0.14
+    shine = [(0.07 + 0.05 * index, 0.22 * bell(number, 0.6, 0.5)) for index, number in enumerate((81, 86, 90, 93))]
+    return echo(join((0, knock), (0.03, air), *shine), 0.7, 0.3, 18)
+
+
+def prize():
+    return echo(join((0, 0.8 * bell(74, 0.5, 0.7)), (0.05, bell(81, 0.7, 0.6))), 0.5, 0.22, 19)
 
 
 def click():
@@ -277,6 +312,10 @@ SOUNDS = {
     "Spawn": spawn,
     "Crown": crown,
     "Level": level,
+    "Round": round_starts,
+    "Victory": victory,
+    "Open": opens,
+    "Prize": prize,
     "Click": click,
     "Whirlpool": whirlpool,
     "Music": music,

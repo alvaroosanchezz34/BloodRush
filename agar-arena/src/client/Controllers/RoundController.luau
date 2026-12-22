@@ -30,6 +30,9 @@ local RoundController = {
 	Priority = 21,
 	Round = nil :: Round?,
 	Changed = Signal.new(),
+	Started = Signal.new(), -- the one that everybody was waiting for
+	Closing = Signal.new(), -- the border starts to move
+	_closes = false,
 }
 
 local function secondsTo(tick: number): number
@@ -54,10 +57,23 @@ function RoundController.Init(_self: any)
 		RoundController.Changed:Fire()
 	end)
 	onWorldEvent("Round", function(round: Round)
+		local before = RoundController.Round
 		RoundController.Round = round
 		WorldController.Ground.CloseTick = if round.CloseTick > 0 then round.CloseTick else math.huge
 		RoundController.Changed:Fire()
+		if before and before.State ~= "Playing" and round.State == "Playing" then
+			RoundController.Started:Fire()
+		end
 	end)
+end
+
+function RoundController.Update(self: any, _dt: number)
+	local round: Round? = self.Round
+	local closes = round ~= nil and round.State == "Playing" and self:SecondsToClose() == 0
+	if closes and not self._closes then
+		self.Closing:Fire()
+	end
+	self._closes = closes
 end
 
 return RoundController

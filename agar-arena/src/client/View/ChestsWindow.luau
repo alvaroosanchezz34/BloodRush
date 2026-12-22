@@ -17,6 +17,7 @@ local Items = require(Shared.Progress.Items)
 
 local Action = require(script.Parent.Action)
 local Pictures = require(script.Parent.Pictures)
+local Purse = require(script.Parent.Purse)
 local Showcase = require(script.Parent.Showcase)
 local Tabs = require(script.Parent.Tabs)
 local Ui = require(script.Parent.Ui)
@@ -83,9 +84,10 @@ local function label(name: string, x: number, y: number, width: number, height: 
 	})
 end
 
--- 0.005: "0.5 %".
+-- 0.005: "0.5 %", or with the mark that each language uses.
 local function percent(chance: number): string
-	return `{math.round(chance * 1000) / 10} %`
+	local digits = string.gsub(tostring(math.round(chance * 1000) / 10), "%.", say("Decimals"))
+	return `{digits} %`
 end
 
 -- A line for each rarity with its chance. The ones that cannot come out are left out.
@@ -322,6 +324,7 @@ end
 
 function ChestsWindow.new(parent: Instance, actions: Actions): ChestsWindow
 	local window = WindowView.new(parent, "Chests", WIDTH, TOP + BODY_HEIGHT + 8 + NOTE_HEIGHT)
+	local showPurse = Purse.inTitle(window.Frame)
 	local pages: { Frame } = {}
 	for index, name in { "ChestsPage", "GachaPage" } do
 		pages[index] = Ui.group({
@@ -356,6 +359,7 @@ function ChestsWindow.new(parent: Instance, actions: Actions): ChestsWindow
 	return {
 		Window = window,
 		Show = function(state: State)
+			showPurse(state.Profile)
 			showChests(state)
 			showGacha(state)
 			local stock = state.Profile.Stock

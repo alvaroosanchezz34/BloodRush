@@ -48,7 +48,7 @@ return function(test)
 				)
 			end
 		end
-		check.equal(count, 11 * 3 + 2)
+		check.equal(count, 15 * 3 + 2)
 
 		local _, _, beto = start({
 			Changes = { { "Sounds", "Eat = {%s*Original = 0", "Eat = { Original = 1234" } },
@@ -98,6 +98,83 @@ return function(test)
 		ana:Press(KeyCode.X)
 		engine:Run(0.5)
 		check.equal(heard(ana).Level, 1, "a new level")
+		checkQuiet(engine)
+	end)
+
+	test("a chest that opens and what comes out of it have their sounds", function()
+		local engine, _, ana = start({
+			Data = play.savedData(1, { Version = 2, Stock = { BronzeChest = 2, Ticket = 10 } }),
+		}, { { UserId = 1 } })
+		play.dismiss(engine, ana)
+		local content = play.open(engine, ana, "Chests").Content
+		heard(ana)
+		ana:Click(content.ChestsPage.BronzeChest.Open)
+		engine:Run(0.6)
+		check.equal(heard(ana).Open, nil, "it is still closed")
+		engine:Run(3)
+		local sounds = heard(ana)
+		check.equal(sounds.Open, 1, "the lid")
+		check.equal(sounds.Prize, 1, "the prize")
+		play.dismiss(engine, ana)
+
+		-- Whoever does not want to wait only hears what comes out.
+		ana:Click(content.ChestsPage.BronzeChest.Open)
+		engine:Run(0.4)
+		heard(ana)
+		ana:Click(play.canvas(ana).Reward)
+		engine:Run(2)
+		sounds = heard(ana)
+		check.equal(sounds.Open, nil, "the lid, after skipping it")
+		check.equal(sounds.Prize, 1, "the prize, after skipping the chest")
+		play.dismiss(engine, ana)
+
+		ana:Click(content.GachaTab)
+		engine:Run(0.5)
+		heard(ana)
+		ana:Click(content.GachaPage.Turns.Pull10)
+		engine:Run(6)
+		sounds = heard(ana)
+		check.equal(sounds.Open, 1, "the capsules")
+		check.equal(sounds.Prize, 10, "one by one")
+		checkQuiet(engine)
+	end)
+
+	test("a round is heard when it starts, when the border begins to move and when it is won", function()
+		local engine, server, ana, beto, carla = start({
+			Changes = { { "Modes", "AfterSeconds = 30", "AfterSeconds = 3" } },
+		}, { {}, {}, {} })
+		for _, client in { ana, beto, carla } do
+			play.dismiss(engine, client)
+			client:Click(play.canvas(client).Menu.LastCell)
+		end
+		engine:Run(1)
+		ana:Click(play.canvas(ana).Menu.Play)
+		beto:Click(play.canvas(beto).Menu.Play)
+		engine:Run(5)
+		check.equal(heard(ana).Round, nil, "it has not started")
+		engine:Run(6)
+		check.equal(heard(ana).Round, 1, "the start")
+		play.stop(ana)
+		play.stop(beto)
+		engine:Run(3)
+		check.equal(heard(ana).Round, 1, "the border")
+		local told = false
+		for _, label in play.canvas(ana):GetChildren() do
+			told = told or (label.Name == "News" and label.Visible and label.Text == "The arena starts to close in")
+		end
+		check.that(told, "nobody has told that the border moves")
+
+		play.put(server, ana, { 0, 0, 900 })
+		play.put(server, beto, { 90, 0, 40 })
+		engine:Run(1)
+		heard(beto)
+		play.move(server, beto, 4, 0)
+		engine:Run(2)
+		check.equal(heard(ana).Victory, 1, "the victory")
+		local sounds = heard(beto)
+		check.equal(sounds.Lost, 1)
+		check.equal(sounds.Victory, nil, "Beto has not won")
+		check.equal(heard(carla).Round, nil, "Carla was only looking")
 		checkQuiet(engine)
 	end)
 

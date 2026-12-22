@@ -17,8 +17,11 @@ local Ui = require(script.Parent.Parent.View.Ui)
 local CameraController = require(script.Parent.CameraController)
 local EventController = require(script.Parent.EventController)
 local FoodController = require(script.Parent.FoodController)
+local MenuController = require(script.Parent.MenuController)
 local ProfileController = require(script.Parent.ProfileController)
 local RankingController = require(script.Parent.RankingController)
+local RewardController = require(script.Parent.RewardController)
+local RoundController = require(script.Parent.RoundController)
 local WorldController = require(script.Parent.WorldController)
 
 local WHIRLPOOL_RADIUS = Config.Hazards.Whirlpools.Radius
@@ -26,6 +29,8 @@ local VOICES = 3 -- of the same effect at the same time
 local FADE_RATE = 2.5 -- 1 / seconds
 local FULL_COMBO = 12 -- pellets in a row until their pitch stops rising
 local COMBO_SECONDS = 0.7
+local PRIZE_PITCHES = { 1, 1.12, 1.26, 1.5, 1.78 } -- by its rarity
+local CLOSING_PITCH = 0.75
 
 type SoundInfo = {
 	Original: number,
@@ -163,6 +168,25 @@ function SoundController.Init(_self: any)
 	end)
 	ProfileController.LevelUp:Connect(function()
 		SoundController:Play("Level")
+	end)
+	RoundController.Started:Connect(function()
+		if WorldController.Playing or WorldController.Waiting then
+			SoundController:Play("Round")
+		end
+	end)
+	RoundController.Closing:Connect(function()
+		if WorldController.Playing then
+			SoundController:Play("Round", 1, CLOSING_PITCH)
+		end
+	end)
+	MenuController.Won:Connect(function()
+		SoundController:Play("Victory")
+	end)
+	RewardController.Opened:Connect(function()
+		SoundController:Play("Open")
+	end)
+	RewardController.Revealed:Connect(function(rarity: number)
+		SoundController:Play("Prize", 1, PRIZE_PITCHES[rarity])
 	end)
 	Ui.Clicked:Connect(function()
 		SoundController:Play("Click")

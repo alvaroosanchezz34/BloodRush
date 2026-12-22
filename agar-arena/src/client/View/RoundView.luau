@@ -73,6 +73,7 @@ function RoundView.new(parent: Instance): RoundView
 		local outline = Ui.outline(0, COLORS.Text)
 		outline.Thickness = 2
 		local percentage = Ui.text({
+			Name = "Share",
 			Size = UDim2.fromScale(1, 1),
 			Font = FONTS.Strong,
 			TextSize = 12,
@@ -116,6 +117,7 @@ function RoundView.new(parent: Instance): RoundView
 			end
 			local width = WIDTH - 2 * BAR_LEFT - (#shares - 1) * BAR_GAP
 			local x = BAR_LEFT
+			local before = 0 -- mass of the teams that are already in the bar
 			for index, share in shares do
 				share.Frame.Visible = hasTeams and total > 0
 				if share.Frame.Visible then
@@ -123,8 +125,11 @@ function RoundView.new(parent: Instance): RoundView
 					share.Frame.Position = UDim2.fromOffset(x, BAR_TOP)
 					share.Frame.Size = UDim2.fromOffset(math.max(width * part, 1), BAR_HEIGHT)
 					share.Outline.Enabled = index == state.Team
-					share.Text.Text = if part >= LEAST_SHARE then `{math.round(part * 100)} %` else ""
+					-- What each one ends in is rounded, so that they always add up to 100.
+					local percent = math.round((before / total + part) * 100) - math.round(before / total * 100)
+					share.Text.Text = if part >= LEAST_SHARE then `{percent} %` else ""
 					x += width * part + BAR_GAP
+					before += state.Teams[index] or 0
 				end
 			end
 		end,

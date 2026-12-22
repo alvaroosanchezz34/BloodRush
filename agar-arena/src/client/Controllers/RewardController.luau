@@ -30,6 +30,7 @@ local RewardController = {
 	Priority = 53,
 	Showing = false, -- something is over the menu
 	Seconds = 0, -- that it has been there
+	Opened = Signal.new(), -- a chest or a capsule
 	Revealed = Signal.new(), -- (rarity) a prize has appeared
 }
 
@@ -108,7 +109,14 @@ function RewardController.Say(_self: any, message: string)
 end
 
 function RewardController.Init(self: any)
-	view = RewardView.new(ScreenController.Canvas)
+	view = RewardView.new(ScreenController.Canvas, {
+		Opened = function()
+			RewardController.Opened:Fire()
+		end,
+		Revealed = function(rarity: number)
+			RewardController.Revealed:Fire(rarity)
+		end,
+	})
 	toast = Toast.new(ScreenController.Canvas)
 	view.Continue.Activated:Connect(close)
 	view.Frame.Activated:Connect(function()
@@ -148,10 +156,7 @@ end
 
 function RewardController.Update(self: any, dt: number)
 	self.Seconds += dt
-	local rarity = view.Update(dt)
-	if rarity then
-		RewardController.Revealed:Fire(rarity)
-	end
+	view.Update(dt)
 	toast.Update(dt)
 end
 

@@ -16,6 +16,7 @@ local Items = require(Shared.Progress.Items)
 
 local Action = require(script.Parent.Action)
 local Pictures = require(script.Parent.Pictures)
+local Purse = require(script.Parent.Purse)
 local Showcase = require(script.Parent.Showcase)
 local Tabs = require(script.Parent.Tabs)
 local Ui = require(script.Parent.Ui)
@@ -40,7 +41,8 @@ local TILE_WIDTH = math.floor((RIGHT_WIDTH - 12 - (COLUMNS - 1) * TILE_GAP) / CO
 local TILE_HEIGHT = 102
 local ROW_HEIGHT = TILE_HEIGHT + TILE_GAP
 local PICTURE = 60
-local PREVIEW = 150
+local LEAST_PREVIEW, MOST_PREVIEW = 150, 190
+local DETAILS_HEIGHT = 150 -- what there is under the preview
 local LEAST_HEIGHT, MOST_HEIGHT = 336, 520
 local SPARE_HEIGHT = 118 -- between the height of the screen and that of the content
 
@@ -140,6 +142,7 @@ end
 
 function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWindow
 	local window = WindowView.new(parent, "Collection", WIDTH, LEAST_HEIGHT)
+	local showPurse = Purse.inTitle(window.Frame)
 	local content = window.Content
 	local state: State? = nil
 	local kind = 1 -- position in KINDS
@@ -149,29 +152,24 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 	local tiles: { Tile } = {}
 
 	-- On the left, how the player would look and what can be done with the selected one.
-	local preview = Ui.group({
-		Name = "Preview",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 14),
-		Size = UDim2.fromOffset(PREVIEW, PREVIEW),
-	})
+	local preview = Ui.group({ Name = "Preview", AnchorPoint = Vector2.new(0.5, 0) })
 	local previewed = "" -- what is drawn in it
 	local name = Ui.text({
 		Name = "Name",
-		Position = UDim2.fromOffset(8, PREVIEW + 24),
+		Position = UDim2.fromOffset(8, 0),
 		Size = UDim2.new(1, -16, 0, 22),
 		Font = FONTS.Strong,
 		TextSize = 15,
 	})
 	local rarity = Ui.text({
 		Name = "Rarity",
-		Position = UDim2.fromOffset(8, PREVIEW + 47),
+		Position = UDim2.fromOffset(8, 23),
 		Size = UDim2.new(1, -16, 0, 18),
 		TextSize = 14,
 	})
 	local how = Ui.text({
 		Name = "How",
-		Position = UDim2.fromOffset(10, PREVIEW + 67),
+		Position = UDim2.fromOffset(10, 43),
 		Size = UDim2.new(1, -20, 0, 36),
 		TextSize = 14,
 		TextColor3 = COLORS.MutedText,
@@ -180,7 +178,7 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 	local worn = false -- the selected one
 	local action = Action.new({
 		Name = "Act",
-		Position = UDim2.new(0.5, 0, 0, PREVIEW + 130),
+		Position = UDim2.new(0.5, 0, 0, 106),
 		Size = UDim2.fromOffset(LEFT_WIDTH - 36, 44),
 	}, function()
 		local item = Items.find(selected)
@@ -192,6 +190,10 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 			actions.Wear(KINDS[kind], if worn then "" else selected)
 		end
 	end)
+	local details = Ui.group(
+		{ Name = "Details", Size = UDim2.new(1, 0, 0, DETAILS_HEIGHT) },
+		{ name, rarity, how, action.Button } :: { any }
+	)
 	Ui.panel({
 		Name = "Selected",
 		Position = UDim2.fromOffset(1, 1),
@@ -199,7 +201,7 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 		BackgroundColor3 = COLORS.Outline,
 		BackgroundTransparency = 0.84,
 		Parent = content,
-	}, { Ui.corner(14), Ui.outline(0.6), preview, name, rarity, how, action.Button })
+	}, { Ui.corner(14), Ui.outline(0.6), preview, details })
 
 	-- On the right, the grid.
 	local grid: ScrollingFrame = create("ScrollingFrame", {
@@ -377,6 +379,12 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 	local function arrange(height: number)
 		gridHeight = height - GRID_TOP
 		grid.Size = UDim2.fromOffset(RIGHT_WIDTH + 2, gridHeight)
+		-- What is left over goes to the preview and, after that, to the space around it.
+		local side = math.clamp(height - DETAILS_HEIGHT - 36, LEAST_PREVIEW, MOST_PREVIEW)
+		local top = math.round((height - DETAILS_HEIGHT - side) / 2.6)
+		preview.Position = UDim2.new(0.5, 0, 0, top)
+		preview.Size = UDim2.fromOffset(side, side)
+		details.Position = UDim2.fromOffset(0, top + side + 10)
 		-- One more row than the ones that fit, for when two are only seen in part.
 		for _ = #tiles + 1, (math.ceil(gridHeight / ROW_HEIGHT) + 1) * COLUMNS do
 			local tile = newTile(function(pressed: Tile)
@@ -415,6 +423,7 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 		Window = window,
 		Show = function(newState: State)
 			state = newState
+			showPurse(newState.Profile)
 			show()
 		end,
 		Fit = function(screen: Vector2)

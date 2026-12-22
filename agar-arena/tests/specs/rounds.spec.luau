@@ -464,6 +464,12 @@ return function(test)
 		play.join(engine, ana, beto, carla, dani)
 		-- With three teams, the fourth one is with the first.
 		local mine = play.contender(server, ana).Team
+		local told = false
+		for _, label in canvas(ana):GetChildren() do
+			told = told
+				or (label.Name == "News" and label.Text == `You are with {({ "Coral", "Azure", "Amber" })[mine]}`)
+		end
+		check.that(told, "nobody has told Ana which team is hers")
 		check.equal(play.contender(server, dani).Team, mine)
 		check.that(play.contender(server, beto).Team ~= mine)
 		play.put(server, ana, { 0, 0, 900 })
@@ -485,6 +491,22 @@ return function(test)
 		play.put(server, beto, { 4, 4, 50 })
 		engine:Run(0.6)
 		check.equal(play.colony(server, beto), nil, "the others can be absorbed")
+		checkQuiet(engine)
+	end)
+
+	test("the shares of the teams always add up to 100", function()
+		local engine, _, ana = start({}, { {} })
+		local view = ana:Require("Client/View/RoundView").new(canvas(ana))
+		for _, teams in { { 315, 416, 276 }, { 1, 1, 1 }, { 334, 333, 334 }, { 1005, 1005, 990 }, { 25, 25, 50 } } do
+			view.Show({ Time = "1:00", Caption = "", IsUrgent = false, Alive = 3, Teams = teams, Team = 1 })
+			local total, all = 0, teams[1] + teams[2] + teams[3]
+			for team, mass in teams do
+				local percent = play.number(view.Frame[`Team{team}`].Share.Text)
+				check.near(percent, mass / all * 100, 1, `share of the team {team}`)
+				total += percent
+			end
+			check.equal(total, 100, table.concat(teams, " "))
+		end
 		checkQuiet(engine)
 	end)
 

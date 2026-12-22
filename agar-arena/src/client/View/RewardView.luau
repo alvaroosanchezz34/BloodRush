@@ -54,6 +54,11 @@ export type Content = {
 	CanWear: boolean, -- there is a single prize and it can be worn
 }
 
+export type Actions = {
+	Opened: () -> (), -- what was closed
+	Revealed: (rarity: number) -> (), -- a prize, or several at once: that of the best one
+}
+
 export type RewardView = {
 	Frame: TextButton, -- the whole screen
 	Continue: TextButton,
@@ -62,8 +67,7 @@ export type RewardView = {
 	Hide: () -> (),
 	-- Everything appears now. Returns false when it already had.
 	Finish: () -> boolean,
-	-- Returns the rarity of the prize that has just appeared, if any.
-	Update: (dt: number) -> number?,
+	Update: (dt: number) -> (),
 	Fit: (screen: Vector2) -> (),
 }
 
@@ -147,7 +151,7 @@ local function newTile(prize: Prize, layout: Layout, paint: number): Tile
 	return { Frame = frame, Scale = scale, Rarity = rarity }
 end
 
-function RewardView.new(parent: Instance): RewardView
+function RewardView.new(parent: Instance, actions: Actions): RewardView
 	local scale = Instance.new("UIScale")
 	local title = Ui.text({
 		Name = "Title",
@@ -227,16 +231,27 @@ function RewardView.new(parent: Instance): RewardView
 	local lid: Frame? = nil -- what opens
 	local time = 0 -- since it was shown
 	local shown = 0 -- tiles that have appeared
+	local isClosed = false -- what has to be opened
 
-	local function reveal(tile: Tile)
+	-- Shows the tiles that are left until that one.
+	local function reveal(last: number)
 		title.Text = if current then current.Title else ""
-		tile.Frame.Visible = true
-		Ui.pop(tile.Scale)
-		if #tiles == 1 and tile.Rarity >= BRIGHT_RARITY then
+		local best = 0
+		for index = shown + 1, last do
+			local tile = tiles[index]
+			tile.Frame.Visible = true
+			Ui.pop(tile.Scale)
+			best = math.max(best, tile.Rarity, 1)
+		end
+		shown = last
+		if #tiles == 1 and best >= BRIGHT_RARITY then
 			rays.Visible = true
 			for _, bar in bars do
-				bar.BackgroundColor3 = THEME.Rarities[tile.Rarity]
+				bar.BackgroundColor3 = THEME.Rarities[best]
 			end
+		end
+		if best > 0 then
+			actions.Revealed(best)
 		end
 	end
 
@@ -288,7 +303,8 @@ function RewardView.new(parent: Instance): RewardView
 			end
 			box.Rotation = 0
 			rays.Visible, continue.Visible, wear.Visible = false, false, false
-			time = if content.Opens then 0 else OPEN_SECONDS + LEAVE_SECONDS
+			isClosed = content.Opens ~= nil
+			time = if isClosed then 0 else OPEN_SECONDS + LEAVE_SECONDS
 			shown = 0
 			frame.Visible = true
 		end,
@@ -300,27 +316,28 @@ function RewardView.new(parent: Instance): RewardView
 			if continue.Visible then
 				return false
 			end
-			for index = shown + 1, #tiles do
-				reveal(tiles[index])
-			end
-			shown = #tiles
+			reveal(#tiles)
 			settle()
 			return true
 		end,
-		Update = function(dt: number): number?
+		Update = function(dt: number)
 			if not frame.Visible then
-				return nil
+				return
 			end
 			rays.Rotation += RAY_DEGREES * dt
 			if continue.Visible then
-				return nil
+				return
 			end
 			time += dt
 			if time < OPEN_SECONDS then
 				-- It shakes more and more.
 				local strength = (time / OPEN_SECONDS) ^ 2
 				box.Rotation = SHAKE_DEGREES * strength * math.sin(time * 46)
-				return nil
+				return
+			end
+			if isClosed then
+				isClosed = false
+				actions.Opened()
 			end
 			box.Rotation = 0
 			local leaving = math.min((time - OPEN_SECONDS) / LEAVE_SECONDS, 1)
@@ -329,18 +346,15 @@ function RewardView.new(parent: Instance): RewardView
 				lid.Rotation = -18 * leaving
 			end
 			if leaving < 1 then
-				return nil
+				return
 			end
 			box.Visible = false
 			local due = math.floor((time - OPEN_SECONDS - LEAVE_SECONDS) / EACH_SECONDS) + 1
-			if shown < #tiles and due > shown then
-				shown += 1
-				reveal(tiles[shown])
-				return math.max(tiles[shown].Rarity, 1)
-			elseif shown == #tiles then
+			if shown == #tiles then
 				settle()
+			elseif due > shown then
+				reveal(shown + 1)
 			end
-			return nil
 		end,
 		Fit = function(screen: Vector2)
 			scale.Scale = math.min((screen.X - 16) / WIDTH, (screen.Y - 16) / HEIGHT, 1.25)

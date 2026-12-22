@@ -19,6 +19,7 @@ local Missions = require(Shared.Economy.Missions)
 local Choices = require(Shared.Progress.Choices)
 local Items = require(Shared.Progress.Items)
 local Levels = require(Shared.Progress.Levels)
+local Signal = require(Shared.Util.Signal)
 
 local onWorldEvent = require(script.Parent.Parent.Netcode.onWorldEvent)
 local HelpWindow = require(script.Parent.Parent.View.HelpWindow)
@@ -77,6 +78,7 @@ local screen: string? = nil -- "Menu", "Summary" or nothing
 
 local MenuController = {
 	Priority = 54,
+	Won = Signal.new(), -- the summary of a round that has been won appears
 	_waiting = 0, -- seconds that the menu keeps waiting for the summary
 	_shown = 0, -- seconds that the current screen has been visible
 	_second = 0, -- until what depends on the time is written again
@@ -125,8 +127,7 @@ local function showMenu()
 		Level = level,
 		Experience = math.floor(experience),
 		Needed = needed,
-		Sparks = profile.Sparks,
-		Tickets = profile.Stock.Ticket or 0,
+		Profile = profile,
 		Arena = math.max(WorldController.WantedArena, 1),
 		Crowds = WorldController.Crowds,
 		Waiting = WorldController.Waiting,
@@ -193,6 +194,9 @@ local function showSummary(over: LifeOver)
 		Missions = missions,
 		Prizes = prizes,
 	})
+	if isVictory then
+		MenuController.Won:Fire()
+	end
 end
 
 -- Decides what is visible.

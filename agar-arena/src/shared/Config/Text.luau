@@ -56,6 +56,7 @@ local LIST: { [string]: { [string]: string } } = {
 		Alive = "LEFT",
 		ClosesIn = "TO CLOSE",
 		Closing = "CLOSING IN",
+		ArenaCloses = "The arena starts to close in",
 		TimeLeft = "TIME LEFT",
 		YouAreTeam = "You are with {team}",
 
@@ -248,6 +249,7 @@ local LIST: { [string]: { [string]: string } } = {
 		QualityMedium = "Medium",
 		QualityHigh = "High",
 		Thousands = ",",
+		Decimals = ".",
 
 		-- Help
 		HelpGrow = "Eat the lights to grow. The bigger you are, the slower you go.",
@@ -302,6 +304,7 @@ local LIST: { [string]: { [string]: string } } = {
 		Alive = "QUEDAN",
 		ClosesIn = "PARA CERRARSE",
 		Closing = "SE CIERRA",
+		ArenaCloses = "La arena empieza a cerrarse",
 		TimeLeft = "TIEMPO",
 		YouAreTeam = "Vas con {team}",
 
@@ -485,6 +488,7 @@ local LIST: { [string]: { [string]: string } } = {
 		QualityMedium = "Media",
 		QualityHigh = "Alta",
 		Thousands = ".",
+		Decimals = ",",
 
 		HelpGrow = "Come las luces para crecer. Cuanto más grande, más despacio te mueves.",
 		HelpAbsorb = "Absorbe a quien sea claramente menor cubriéndolo. Huye de quien sea mayor.",

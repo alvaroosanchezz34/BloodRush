@@ -16,6 +16,7 @@ local Choices = require(Shared.Progress.Choices)
 local Items = require(Shared.Progress.Items)
 
 local Action = require(script.Parent.Action)
+local Purse = require(script.Parent.Purse)
 local Showcase = require(script.Parent.Showcase)
 local Ui = require(script.Parent.Ui)
 local WindowView = require(script.Parent.WindowView)
@@ -189,6 +190,7 @@ end
 
 function ShopWindow.new(parent: Instance, actions: Actions): ShopWindow
 	local window = WindowView.new(parent, "Shop", WIDTH, 3 * SECTION_HEIGHT)
+	local showPurse = Purse.inTitle(window.Frame)
 	local content = window.Content
 	local current: { [Calendar.Period]: number } = {} -- numbers of the offers that are shown
 
@@ -278,6 +280,7 @@ function ShopWindow.new(parent: Instance, actions: Actions): ShopWindow
 	return {
 		Window = window,
 		Show = function(state: State)
+			showPurse(state.Profile)
 			local offers = Offers.at(state.Now)
 			for _, period in PERIODS do
 				local term = Choices.term(state.Profile, period, state.Now)

@@ -18,6 +18,7 @@ local say = require(script.Parent.Parent.View.say)
 local EventController = require(script.Parent.EventController)
 local ProfileController = require(script.Parent.ProfileController)
 local RankingController = require(script.Parent.RankingController)
+local RoundController = require(script.Parent.RoundController)
 local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
 
@@ -169,6 +170,11 @@ function NewsController.Init(_self: any)
 			NewsController:Say(say("YouTookCrown"), COLORS.Gold)
 		else
 			NewsController:Say(say("KingFell", { name = nameOf(news.By) }))
+		end
+	end)
+	RoundController.Closing:Connect(function()
+		if WorldController.Playing then
+			NewsController:Say(say("ArenaCloses"), COLORS.Danger)
 		end
 	end)
 	ProfileController.LevelUp:Connect(function(level: number)

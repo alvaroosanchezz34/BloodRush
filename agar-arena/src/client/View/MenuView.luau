@@ -15,6 +15,7 @@ local Config = require(Shared.Config)
 local Choices = require(Shared.Progress.Choices)
 
 local Pictures = require(script.Parent.Pictures)
+local Purse = require(script.Parent.Purse)
 local Ui = require(script.Parent.Ui)
 local say = require(script.Parent.say)
 
@@ -41,8 +42,7 @@ export type State = {
 	Level: number,
 	Experience: number, -- since that level was reached
 	Needed: number, -- for the next one
-	Sparks: number,
-	Tickets: number,
+	Profile: Choices.Profile, -- for what it has in the purse
 	Arena: number, -- the one that has been chosen
 	Crowds: { number }, -- players that play in each arena
 	Waiting: boolean, -- for a round to start
@@ -91,22 +91,6 @@ local function put(element: any, x: number, y: number, width: number, height: nu
 	element.AnchorPoint = CENTER
 	element.Position = UDim2.fromOffset(x, y)
 	element.Size = UDim2.fromOffset(width, height)
-end
-
--- An amount with its icon.
-local function newChip(name: string, icon: string): (Frame, TextLabel)
-	local holder = Ui.group({
-		Name = "Icon",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(22, 22),
-	})
-	Pictures.icon(holder, icon)
-	local amount = text("Amount", FONTS.Strong, COLORS.Text)
-	amount.Position = UDim2.fromOffset(34, 0)
-	amount.Size = UDim2.new(1, -44, 1, 0)
-	amount.TextSize = 15
-	return Ui.panel({ Name = name }, { Ui.pill(), Ui.outline(), holder, amount }), amount
 end
 
 local function newCard(index: number): Card
@@ -187,8 +171,7 @@ function MenuView.new(parent: Instance): MenuView
 		Size = UDim2.new(1, -32, 0, 6),
 	})
 	local levelChip = Ui.panel({ Name = "LevelChip" }, { Ui.pill(), Ui.outline(), levelText, experienceText, bar })
-	local sparksChip, sparksText = newChip("Sparks", "Sparks")
-	local ticketsChip, ticketsText = newChip("Tickets", "Ticket")
+	local purse = Purse.new()
 
 	local title = text("Title", FONTS.Display, Color3.new(1, 1, 1))
 	title.Text = Config.Game.Title
@@ -222,7 +205,7 @@ function MenuView.new(parent: Instance): MenuView
 		buttons[name] = newCornerButton(name)
 	end
 	local others: { any } =
-		{ levelChip, sparksChip, ticketsChip, title, tagline, about, status, notice, watching, version, play }
+		{ levelChip, purse.Sparks, purse.Tickets, title, tagline, about, status, notice, watching, version, play }
 	for _, group in { modes, buttons, others } :: { any } do
 		for _, element in group do
 			element.Parent = frame
@@ -261,8 +244,8 @@ function MenuView.new(parent: Instance): MenuView
 		for _, chip in
 			{
 				{ levelChip, math.clamp(rest, LEVEL_WIDTH.Least, LEVEL_WIDTH.Most) },
-				{ sparksChip, SPARKS_WIDTH },
-				{ ticketsChip, TICKETS_WIDTH },
+				{ purse.Sparks, SPARKS_WIDTH },
+				{ purse.Tickets, TICKETS_WIDTH },
 			} :: { { any } }
 		do
 			put(chip[1], left + chip[2] / 2, y, chip[2], barHeight)
@@ -344,9 +327,7 @@ function MenuView.new(parent: Instance): MenuView
 			levelText.Text = say("Level", { level = state.Level })
 			experienceText.Text = `{Ui.number(state.Experience)} / {Ui.number(state.Needed)}`
 			fill(state.Experience / state.Needed)
-			sparksText.Text = Ui.number(state.Sparks)
-			sparksText.TextSize = if state.Sparks < 1e6 then 15 else 13
-			ticketsText.Text = Ui.number(state.Tickets)
+			purse.Show(state.Profile)
 			for index, card in cards do
 				local chosen = index == state.Arena
 				local palette = THEME.Arenas[Config.Modes[index].Id]

@@ -15,6 +15,7 @@ local Choices = require(Shared.Progress.Choices)
 
 local Action = require(script.Parent.Action)
 local Pictures = require(script.Parent.Pictures)
+local Purse = require(script.Parent.Purse)
 local Showcase = require(script.Parent.Showcase)
 local Ui = require(script.Parent.Ui)
 local WindowView = require(script.Parent.WindowView)
@@ -141,6 +142,7 @@ end
 
 function PassWindow.new(parent: Instance, actions: Actions): PassWindow
 	local window = WindowView.new(parent, "Pass", WIDTH, HEIGHT)
+	local showPurse = Purse.inTitle(window.Frame)
 	local content = window.Content
 	local pending = 0 -- how many things can be claimed
 
@@ -188,8 +190,10 @@ function PassWindow.new(parent: Instance, actions: Actions): PassWindow
 		Position = UDim2.fromOffset(INNER - 100, 64),
 		Size = UDim2.fromOffset(200, 40),
 	}, actions.BuyProduct)
-	local premiumNote = newText("PremiumNote", INNER - 210, 47, 220, 16, 13)
-	premiumNote.TextXAlignment = Enum.TextXAlignment.Center
+	-- What they are for, next to them.
+	local premiumNote = newText("PremiumNote", 262, 6, 240, 18, 14)
+	premiumNote.TextXAlignment = Enum.TextXAlignment.Right
+	premiumNote.TextColor3 = COLORS.Gold
 
 	-- The tiers.
 	local scroll: ScrollingFrame = create("ScrollingFrame", {
@@ -298,6 +302,7 @@ function PassWindow.new(parent: Instance, actions: Actions): PassWindow
 	return {
 		Window = window,
 		Show = function(state: State)
+			showPurse(state.Profile)
 			local term = Choices.term(state.Profile, "Month", state.Now)
 			local seasonIndex = Pass.season(term.Period)
 			local id = PASS.Seasons[seasonIndex].Id
@@ -325,7 +330,6 @@ function PassWindow.new(parent: Instance, actions: Actions): PassWindow
 
 			local isComplete = Pass.isComplete(seasonIndex, state.Profile.Owned)
 			product.Button.Visible = state.Price ~= "" and not term.Premium and not isComplete
-			premiumNote.Visible = not product.Button.Visible
 			if term.Premium or isComplete then
 				premium.Show("Off", say(if term.Premium then "PremiumActive" else "PremiumOwned"), "Check")
 				premiumNote.Text = ""

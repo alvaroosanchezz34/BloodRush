@@ -161,7 +161,10 @@ return function(test)
 			end
 			collection.Window.Frame:Destroy()
 
-			local reward = ana:Require("Client/View/RewardView").new(root)
+			local reward = ana:Require("Client/View/RewardView").new(root, {
+				Opened = function() end,
+				Revealed = function() end,
+			})
 			reward.Fit(size)
 			local function receive(ids: { string }, count: number)
 				local prizes = {}
