@@ -86,4 +86,4 @@ Every value is in `src/shared/Config`, one file per topic. They are frozen at ru
 ./scripts/check.sh
 ```
 
-It checks format, lint, build and the specs in about a minute and a half. On Windows, run it from Git Bash.
+It checks format, lint, build and the specs in less than two minutes. On Windows, run it from Git Bash.
