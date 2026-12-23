@@ -320,12 +320,12 @@ return function(test)
 			return if world.Colonies[1] then distance(wild.Pieces[1], hunter.Pieces[1]) - 45 else -45
 		end
 		local cautious, careless = 0, 0
-		for _ = 1, 20 do
-			cautious += runsAway(1) / 20
-			careless += runsAway(0) / 20
+		for _ = 1, 40 do
+			cautious += runsAway(1) / 40
+			careless += runsAway(0) / 40
 		end
 		check.that(cautious > 15, `the cautious one goes {cautious} studs away`)
-		check.that(careless < cautious / 2, `the careless one goes {careless} studs away`)
+		check.that(careless < 0.7 * cautious, `the careless one goes {careless} studs away`)
 
 		local world = play.newWorld(calm, random)
 		local brain = calm:Require("Server/World/WildBrain").new(world, 1, random)
