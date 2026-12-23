@@ -16,6 +16,7 @@ local Body = require(Shared.Simulation.Body)
 local RateLimiter = require(Shared.Util.RateLimiter)
 local Remotes = Shared.Remotes
 
+local CupService = require(script.Parent.CupService)
 local LifeService = require(script.Parent.LifeService)
 local PlayerService = require(script.Parent.PlayerService)
 local ProgressService = require(script.Parent.ProgressService)
@@ -79,6 +80,10 @@ local COMMANDS: { [string]: (session: Session, value: unknown) -> () } = {
 	Tier = function(session)
 		local month = Calendar.period("Month", os.time())
 		change(session, { Month = { Period = month, Points = Config.Pass.Points } })
+	end,
+	-- As if they had won the cup of last week.
+	Cup = function(session)
+		CupService:Test(session)
 	end,
 	-- A product of the shop, without paying: the Id of a pack or "Pass".
 	Purchase = function(session, name)

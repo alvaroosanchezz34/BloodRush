@@ -24,6 +24,8 @@ local FILL_SECONDS = 1.1
 local FIGURES_TOP, FIGURE_HEIGHT = 80, 58
 local GAINS_TOP = 204
 local GAIN_WIDTH, GAIN_HEIGHT, GAIN_GAP = 128, 32, 10
+-- What a life can give, with its icon. Experience has none.
+local GAINS = { "Experience", "Sparks", "Pass", "Cup" }
 local EXTRAS_TOP = 282
 local LINES = 3 -- of missions
 
@@ -37,7 +39,8 @@ export type Summary = {
 	Life: Levels.Life,
 	Earned: number, -- experience
 	Sparks: number,
-	Points: number,
+	Points: number, -- for the pass
+	Cup: number, -- points that it has added to the ones of this week
 	Experience: number, -- in total, with what has been earned
 	Missions: { string }, -- the ones that it has finished
 	Prizes: { Goods.Good }, -- for the levels reached
@@ -71,12 +74,12 @@ local function describe(life: Levels.Life): { [string]: string }
 	}
 end
 
--- One of the things that it has earned. Without an icon, it is experience.
-local function newGain(index: number, icon: string?): (Frame, TextLabel)
+-- One of the things that it has earned.
+local function newGain(name: string): (Frame, TextLabel)
 	local holder: any
-	if icon then
+	if name ~= "Experience" then
 		holder = Ui.group({ Size = UDim2.fromOffset(20, 20) })
-		Pictures.icon(holder, icon)
+		Pictures.icon(holder, name)
 	else
 		holder = Ui.text({
 			Size = UDim2.fromOffset(24, 20),
@@ -96,10 +99,8 @@ local function newGain(index: number, icon: string?): (Frame, TextLabel)
 		Font = FONTS.Strong,
 		TextSize = 16,
 	})
-	local x = (WIDTH - 3 * GAIN_WIDTH - 2 * GAIN_GAP) / 2 + (index - 1) * (GAIN_WIDTH + GAIN_GAP)
 	return Ui.panel({
-		Name = icon or "Experience",
-		Position = UDim2.fromOffset(x, GAINS_TOP),
+		Name = name,
 		Size = UDim2.fromOffset(GAIN_WIDTH, GAIN_HEIGHT),
 		BackgroundColor3 = COLORS.Outline,
 		BackgroundTransparency = 0.8,
@@ -131,10 +132,10 @@ function SummaryView.new(parent: Instance): SummaryView
 	local children: { any } =
 		{ Ui.corner(20), Ui.outline(), scale, heading, note, levelText, bar, playAgain, menu, prizes.Frame }
 
-	local gains: { TextLabel } = {}
-	for index, icon in { "", "Sparks", "Pass" } do
-		local frame, amount = newGain(index, if icon == "" then nil else icon)
-		gains[index] = amount
+	local gains: { { Frame: Frame, Amount: TextLabel } } = {}
+	for index, name in GAINS do
+		local frame, amount = newGain(name)
+		gains[index] = { Frame = frame, Amount = amount }
 		table.insert(children, frame)
 	end
 	local missions: { TextLabel } = {}
@@ -174,6 +175,17 @@ function SummaryView.new(parent: Instance): SummaryView
 				}),
 			})
 		)
+	end
+
+	-- In the order of GAINS. A life that does not add anything to the cup does not show it.
+	local function showGains(amounts: { number })
+		local count = if amounts[#GAINS] > 0 then #GAINS else #GAINS - 1
+		local left = (WIDTH - count * GAIN_WIDTH - (count - 1) * GAIN_GAP) / 2
+		for index, gain in gains do
+			gain.Frame.Visible = index <= count
+			gain.Frame.Position = UDim2.fromOffset(left + (index - 1) * (GAIN_WIDTH + GAIN_GAP), GAINS_TOP)
+			gain.Amount.Text = `+{Ui.number(amounts[index])}`
+		end
 	end
 
 	-- Missions and prizes share a line: each one is in the middle when the other is missing.
@@ -216,9 +228,7 @@ function SummaryView.new(parent: Instance): SummaryView
 			for name, value in describe(summary.Life) do
 				values[name].Text = value
 			end
-			for index, amount in { summary.Earned, summary.Sparks, summary.Points } do
-				gains[index].Text = `+{Ui.number(amount)}`
-			end
+			showGains({ summary.Earned, summary.Sparks, summary.Points, summary.Cup })
 			local level, experience, needed = Levels.of(summary.Experience)
 			levelText.Text = say("Level", { level = level })
 			showExtras(summary.Missions, summary.Prizes)

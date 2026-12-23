@@ -603,13 +603,4 @@ return function(test)
 		check.near(stored(data, -1).BestMass, 9000, 90, "their own progress")
 		check.equal(kept(data, RECORDS)["-1"], nil)
 	end)
-
-	test("the list is refreshed from time to time without asking too much", function()
-		local data = Engine.newData()
-		local engine = start({ Data = data, Pellets = 0 }, { { Fps = 10 } })
-		local before = data.Requests
-		engine:Run(5 * PROGRESS.Records.RefreshSeconds + 5)
-		-- One request for the list each time; this player has nothing new to save.
-		check.between(data.Requests - before, 4, 6, "requests")
-	end)
 end

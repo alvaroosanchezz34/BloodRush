@@ -37,10 +37,13 @@ export type Term = {
 	Counts: { [string]: number }, -- statistics of the lives, for the missions
 	Done: Names, -- missions, by position
 	Bought: Names, -- offers, by position
+	-- Of the month, tiers of the pass (see Pass.key); of the week, goals of the cup, by position.
+	Claimed: Names,
 	-- Only of the month: the pass.
 	Points: number,
 	Premium: boolean,
-	Claimed: Names, -- see Pass.key
+	-- Only of the week: what the lives that count for the cup are worth (see Cup).
+	Best: { number },
 }
 
 export type Profile = {
@@ -82,7 +85,16 @@ function Choices.defaultLook(): Look
 end
 
 function Choices.newTerm(period: number): Term
-	return { Period = period, Counts = {}, Done = {}, Bought = {}, Points = 0, Premium = false, Claimed = {} }
+	return {
+		Period = period,
+		Counts = {},
+		Done = {},
+		Bought = {},
+		Claimed = {},
+		Points = 0,
+		Premium = false,
+		Best = {},
+	}
 end
 
 -- What has been done in the current day, week or month.

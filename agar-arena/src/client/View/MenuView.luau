@@ -2,7 +2,7 @@
 --[[
 	MenuView
 	The start screen: what the player has, the ways to play, the button to do it, with the
-	group on one side and the records on the other, and the buttons that open the other
+	group on one side and the weekly cup on the other, and the buttons that open the other
 	windows. Only layout and style; MenuController does the rest.
 
 	There is a lot to see and phones are short: the sizes go from the ones of a screen with
@@ -39,8 +39,8 @@ local VERSION_WIDTH = 60
 local TABS = { "Shop", "Chests", "Pass", "Missions", "Collection" }
 local TAB_ICONS: { [string]: string } = { Shop = "Shop", Chests = "Gacha", Pass = "Pass", Missions = "Missions" }
 local CORNER = { "Settings", "Help" }
-local SIDES = { "Party", "Records" }
-local SIDE_ICONS: { [string]: string } = { Party = "Friends", Records = "Cup" }
+local SIDES = { "Party", "Cup" }
+local SIDE_ICONS: { [string]: string } = { Party = "Friends", Cup = "Cup" }
 
 export type State = {
 	Level: number,
@@ -57,6 +57,8 @@ export type State = {
 	Dots: { [string]: boolean }, -- windows where there is something new
 	Members: { { Arena: number, Outfit: Choices.Outfit, [any]: any } }, -- of the group
 	Friends: number, -- in this server, without a group
+	Place: number?, -- in the weekly cup
+	CupTime: string, -- until it ends
 }
 
 export type MenuView = {
@@ -234,7 +236,7 @@ function MenuView.new(parent: Instance): MenuView
 		sides[name] = newSide(name)
 		buttons[name] = sides[name].Button
 	end
-	sides.Records.Title.Text = say("Records")
+	sides.Cup.Title.Text = say("Cup")
 	-- The members of the group take the place of the line under its title.
 	local company = Ui.group({
 		Name = "Members",
@@ -450,6 +452,10 @@ function MenuView.new(parent: Instance): MenuView
 			for name, tab in tabs do
 				tab.Dot.Visible = state.Dots[name] == true
 			end
+			sides.Cup.Note.Text = if state.Place
+				then say("PlaceNow", { place = state.Place })
+				else say("SeasonEnds", { time = state.CupTime })
+			sides.Cup.Note.TextColor3 = if state.Place then COLORS.Gold else COLORS.MutedText
 			drawCell(state.Outfit)
 			showCompany(state.Members, state.Friends)
 		end,

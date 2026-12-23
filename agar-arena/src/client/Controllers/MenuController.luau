@@ -23,9 +23,9 @@ local Levels = require(Shared.Progress.Levels)
 local Signal = require(Shared.Util.Signal)
 
 local onWorldEvent = require(script.Parent.Parent.Netcode.onWorldEvent)
+local CupWindow = require(script.Parent.Parent.View.CupWindow)
 local HelpWindow = require(script.Parent.Parent.View.HelpWindow)
 local MenuView = require(script.Parent.Parent.View.MenuView)
-local RecordsWindow = require(script.Parent.Parent.View.RecordsWindow)
 local SettingsWindow = require(script.Parent.Parent.View.SettingsWindow)
 local SummaryView = require(script.Parent.Parent.View.SummaryView)
 local Ui = require(script.Parent.Parent.View.Ui)
@@ -33,6 +33,7 @@ local WindowView = require(script.Parent.Parent.View.WindowView)
 local describeBonus = require(script.Parent.Parent.View.describeBonus)
 local describeMission = require(script.Parent.Parent.View.describeMission)
 local say = require(script.Parent.Parent.View.say)
+local CupController = require(script.Parent.CupController)
 local PartyController = require(script.Parent.PartyController)
 local ProfileController = require(script.Parent.ProfileController)
 local RewardController = require(script.Parent.RewardController)
@@ -54,6 +55,7 @@ type LifeOver = {
 		Earned: number,
 		Sparks: number,
 		Points: number,
+		Cup: number,
 		Record: boolean,
 		Missions: { { Period: Calendar.Period, Index: number } },
 		Won: { ProfileController.Won },
@@ -150,6 +152,8 @@ local function showMenu()
 		Dots = dots,
 		Members = PartyController.Members,
 		Friends = countFriends(),
+		Place = CupController:Place(),
+		CupTime = Ui.countdown(CupController:SecondsLeft()),
 	})
 end
 
@@ -204,6 +208,7 @@ local function showSummary(over: LifeOver)
 		Earned = outcome.Earned,
 		Sparks = outcome.Sparks,
 		Points = outcome.Points,
+		Cup = outcome.Cup,
 		Experience = experience,
 		Missions = missions,
 		Prizes = prizes,
@@ -341,12 +346,25 @@ end
 function MenuController.Init(self: any)
 	menu = MenuView.new(ScreenController.Canvas)
 	summary = SummaryView.new(ScreenController.Canvas)
-	self:Add("Records", function(): Page
-		local records = RecordsWindow.new(ScreenController.Canvas)
+	self:Add("Cup", function(): Page
+		local cup = CupWindow.new(ScreenController.Canvas)
 		return {
-			Window = records.Window,
+			Window = cup.Window,
 			Show = function()
-				records.Show(ProfileController.Profile, ProfileController.Records)
+				cup.Show({
+					Week = {
+						Cup = CupController.State,
+						List = CupController:List(),
+						UserId = (Players.LocalPlayer :: Player).UserId,
+						Place = CupController:Place(),
+						Lives = CupController:Lives(),
+						Claimed = ProfileController:Term("Week").Claimed,
+					},
+					Seconds = CupController:SecondsLeft(),
+					Profile = ProfileController.Profile,
+					Records = ProfileController.Records,
+					Paint = MenuController:Paint(),
+				})
 			end,
 		}
 	end)
@@ -402,6 +420,7 @@ function MenuController.Init(self: any)
 		{
 			ProfileController.Changed,
 			ProfileController.RecordsChanged,
+			CupController.Changed,
 			RoundController.Changed,
 			WorldController.CrowdsChanged,
 			PartyController.Changed,

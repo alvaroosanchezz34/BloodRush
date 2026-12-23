@@ -81,7 +81,7 @@ local function showNext()
 	local me = WorldController.Me
 	local closed = opens(reward)
 	view.Show({
-		Title = say("Reward" .. reward.Source),
+		Title = say("Reward" .. reward.Source, { place = reward.Place }),
 		Text = if #reward.Won == 0 then say("PassOpened") else "",
 		Opens = closed,
 		Closed = if closed then string.upper(say(closed)) else nil,

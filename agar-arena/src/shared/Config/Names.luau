@@ -82,6 +82,13 @@ local LIST: { [string]: { string } } = {
 	Fortune = { "Fortune", "Fortuna" },
 	Ninja = { "Ninja", "Ninja" },
 
+	-- Everything that comes in the weekly cup
+	Trophy = { "Trophy", "Trofeo" },
+	Wings = { "Wings", "Alas" },
+	Medals = { "Medals", "Medallas" },
+	Ovation = { "Ovation", "Ovación" },
+	Medalist = { "Medalist", "Medallista" },
+
 	-- Paints
 	Coral = { "Coral", "Coral" },
 	Cyan = { "Cyan", "Cian" },

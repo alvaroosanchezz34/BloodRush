@@ -183,6 +183,7 @@ function Engine.newData(): any
 	return {
 		Published = true, -- false: like a place that has never been published
 		Failures = 0, -- how many of the next requests fail
+		Broken = {} :: { [string]: boolean }, -- the stores whose requests always fail, by name
 		Requests = 0,
 		Stores = {},
 	}
@@ -223,8 +224,8 @@ local function newStore(data: any, name: string, scope: string?, isOrdered: bool
 			resume(thread)
 		end)
 		coroutine.yield()
-		if data.Failures > 0 then
-			data.Failures -= 1
+		if data.Failures > 0 or data.Broken[name] then
+			data.Failures = math.max(data.Failures - 1, 0)
 			error("502: API Services rejected request with error. HTTP 500 (Internal Server Error)")
 		end
 	end
@@ -251,12 +252,15 @@ local function newStore(data: any, name: string, scope: string?, isOrdered: bool
 		return persist(value)
 	end
 	if isOrdered then
-		function store.GetSortedAsync(_: any, ascending: boolean, pageSize: number): any
+		function store.GetSortedAsync(_: any, ascending: boolean, pageSize: number, least: number?, most: number?): any
 			assert(pageSize >= 1 and pageSize <= 100, "wrong page size")
+			assert((least or 0) % 1 == 0 and (most or 0) % 1 == 0, "only whole numbers can be compared")
 			request()
 			local entries = {}
 			for key, value in values do
-				table.insert(entries, { key = key, value = value })
+				if value >= (least or -math.huge) and value <= (most or math.huge) then
+					table.insert(entries, { key = key, value = value })
+				end
 			end
 			table.sort(entries, function(a: any, b: any)
 				if a.value ~= b.value then
@@ -812,6 +816,7 @@ export type Options = {
 	Date: number?, -- when it starts, in seconds since 1970
 	Friends: { string }?, -- pairs of users, such as "1 2": the lowest number goes first
 	Studio: boolean?,
+	Private: boolean?, -- true: a server that somebody pays for
 	Pellets: number?, -- instead of the ones in the configuration
 	Hazards: boolean?, -- false: without crystals nor whirlpools
 	Wild: boolean?, -- false: without wild cells
@@ -838,6 +843,7 @@ function Engine.new(options: Options?): any
 		Date = settings.Date or Engine.DATE,
 		Friends = {},
 		Studio = settings.Studio ~= false,
+		Private = settings.Private == true,
 		Errors = {}, -- uncaught errors of any script
 		Server = nil :: any,
 		Clients = {},
@@ -946,6 +952,8 @@ end
 function Engine.StartServer(self: any): any
 	local server = newMachine("server", self._place)
 	self.Server = server
+	-- It is not replicated: a client that asks for it gets an error.
+	server.Game.PrivateServerId = if self.Private then "0123-abcd" else ""
 	server:_runScripts(server.Game:GetService("ServerScriptService"), "Script")
 	server:_startFrames(SERVER_FRAME)
 	return server

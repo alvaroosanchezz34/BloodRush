@@ -113,7 +113,7 @@ function Showcase.new(properties: { [string]: any }): Showcase
 						Name = "Count",
 						AnchorPoint = Vector2.new(0.5, 1),
 						Position = UDim2.new(0.5, 0, 1, textSize * 0.35),
-						Size = UDim2.fromOffset(size, textSize + 2),
+						Size = UDim2.fromOffset(size + GAP, textSize + 2),
 						Font = THEME.Fonts.Display,
 						TextSize = textSize,
 						TextColor3 = COLORS.Text,

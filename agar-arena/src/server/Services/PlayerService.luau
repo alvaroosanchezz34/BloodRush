@@ -85,6 +85,12 @@ local function close(player: Player)
 	end
 end
 
+-- Whether this server is only for whom its owner wants. Nothing of what happens in it counts
+-- for the lists of the best players: there they could help each other as much as they like.
+function PlayerService.IsPrivate(_self: any): boolean
+	return game.PrivateServerId ~= ""
+end
+
 -- Players in the server, or only in one arena.
 function PlayerService.Count(_self: any, arena: number?): number
 	local count = 0

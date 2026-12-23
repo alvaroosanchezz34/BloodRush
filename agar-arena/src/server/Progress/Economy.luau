@@ -16,6 +16,7 @@ local Config = require(Shared.Config)
 local Goods = require(Shared.Config.Goods)
 local Shop = require(Shared.Config.Shop)
 local Calendar = require(Shared.Economy.Calendar)
+local Cup = require(Shared.Economy.Cup)
 local Loot = require(Shared.Economy.Loot)
 local Missions = require(Shared.Economy.Missions)
 local Offers = require(Shared.Economy.Offers)
@@ -43,9 +44,10 @@ export type Outcome = {
 	Earned: number, -- experience
 	Sparks: number,
 	Points: number, -- for the pass
+	Cup: number, -- points that it has added to the ones of this week
 	Record: boolean, -- a new personal best
 	Missions: { { Period: string, Index: number } }, -- finished with this life
-	Won: { Won }, -- for the levels reached, and what was left of the last season
+	Won: { Won }, -- for the levels and the goals reached, and what was left of the last season
 }
 
 local ECONOMY = Config.Economy
@@ -211,8 +213,41 @@ local function finishMissions(profile: Profile, now: number, outcome: Outcome)
 	end
 end
 
--- Adds a finished life.
-function Economy.finishLife(profile: Profile, life: Levels.Life, now: number): Outcome
+-- Adds the points of a life to the cup of this week, and gives what the goals that it
+-- reaches are worth.
+local function compete(profile: Profile, life: Levels.Life, now: number, outcome: Outcome)
+	local before = Cup.points(Choices.term(profile:View(), "Week", now).Best)
+	mark(profile, "Week", now, { Best = { Cup.worth(life) } })
+	local week = Choices.term(profile:View(), "Week", now)
+	local points = Cup.points(week.Best)
+	outcome.Cup = points - before
+	local reached: Choices.Names, goods: { Goods.Good } = {}, {}
+	for index, goal in Config.Cup.Goals do
+		local key = tostring(index)
+		if points >= goal.Points and not week.Claimed[key] then
+			reached[key] = true
+			table.insert(goods, goal.Good)
+		end
+	end
+	if #goods > 0 and profile.Known then
+		mark(profile, "Week", now, { Claimed = reached })
+		append(outcome.Won, give(profile, goods))
+	end
+end
+
+-- Gives the prize of the cup of a week that has ended, only once. `place` is nil for whoever
+-- was not in its list.
+function Economy.payCup(profile: Profile, week: number, place: number?): { Won }
+	if week <= profile:CupPaid() then
+		return {}
+	end
+	profile:Change({ CupPaid = week })
+	return if place then give(profile, Cup.prize(place)) else {}
+end
+
+-- Adds a finished life. `isPrivate` says that it was in a private server, where nothing
+-- counts for the cup.
+function Economy.finishLife(profile: Profile, life: Levels.Life, now: number, isPrivate: boolean?): Outcome
 	local left = closeMonth(profile, now)
 	local before = profile:View()
 	local mode, counts = Config.Modes[life.Mode], countsOf(life)
@@ -225,6 +260,7 @@ function Economy.finishLife(profile: Profile, life: Levels.Life, now: number): O
 		Earned = earned,
 		Sparks = sparks,
 		Points = Pass.points(earned, now),
+		Cup = 0,
 		Record = best > before.BestMass and before.BestMass > 0,
 		Missions = {},
 		Won = left,
@@ -248,6 +284,9 @@ function Economy.finishLife(profile: Profile, life: Levels.Life, now: number): O
 	finishMissions(profile, now, outcome)
 	mark(profile, "Month", now, { Points = outcome.Points })
 	append(outcome.Won, payLevels(profile))
+	if not isPrivate then
+		compete(profile, life, now, outcome)
+	end
 	return outcome
 end
 

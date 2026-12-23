@@ -25,7 +25,7 @@ local SEND_SECONDS = 0.3
 -- After this long without an answer, something else can be asked for.
 local ANSWER_SECONDS = 6
 -- Rewards that nobody has asked for just now.
-local UNASKED = { Settle = true, Purchase = true }
+local UNASKED = { Settle = true, Purchase = true, Cup = true }
 
 export type Records = {
 	Available: boolean,
@@ -37,8 +37,8 @@ export type Records = {
 export type Won = { Kind: string, Count: number, Item: string?, Refund: number? }
 
 -- Source is the action that was asked for, or one of UNASKED. Product is what was paid with
--- Robux.
-export type Reward = { Source: string, Won: { Won }, Product: number? }
+-- Robux, and Place the one of the weekly cup.
+export type Reward = { Source: string, Won: { Won }, Product: number?, Place: number? }
 
 local waiting: { [string]: any } = {} -- choices that have not been sent
 local sendTime = 0 -- seconds until they are sent

@@ -25,7 +25,8 @@ export type Skin = {
 local rgb = Color3.fromRGB
 local disc, box = Figure.disc, Figure.box
 local around, join, turn, mirror = Figure.around, Figure.join, Figure.turn, Figure.mirror
-local level, gacha, pass, pack, CHEST = Unlock.level, Unlock.gacha, Unlock.pass, Unlock.pack, Unlock.CHEST
+local level, gacha, pass, pack, cup, CHEST =
+	Unlock.level, Unlock.gacha, Unlock.pass, Unlock.pack, Unlock.cup, Unlock.CHEST
 
 type Colors = { Body: Color3?, Rim: Color3? }
 
@@ -863,6 +864,30 @@ local LIST: { Skin } = {
 			mirror(box(0.32, -0.15, 0.36, 0.1, -16, rgb(48, 52, 78), 4))
 		),
 		{ Body = rgb(48, 52, 78), Rim = rgb(24, 26, 44) }
+	),
+
+	-- The weekly cup -------------------------------------------------------------
+	skin(
+		"Trophy",
+		5,
+		cup(1),
+		0,
+		false,
+		join(
+			{ disc(0, 0, 0.76, rgb(98, 70, 214)) },
+			mirror(disc(0.4, -0.26, 0.2, rgb(238, 170, 46), 2)),
+			mirror(disc(0.4, -0.26, 0.11, rgb(98, 70, 214), 3)),
+			{
+				box(0, 0.32, 0.16, 0.36, 0, rgb(238, 170, 46), 2),
+				box(0, 0.52, 0.56, 0.16, 0, WHITE, 3),
+				box(0, -0.3, 0.76, 0.4, 0, rgb(255, 208, 76), 4),
+				disc(0, -0.1, 0.38, rgb(255, 208, 76), 4),
+				box(-0.25, -0.22, 0.09, 0.42, 0, rgb(255, 238, 170), 5),
+				box(0.03, -0.18, 0.24, 0.24, 0, WHITE, 5),
+				box(0.03, -0.18, 0.24, 0.24, 45, WHITE, 5),
+			}
+		),
+		{ Body = rgb(56, 34, 140), Rim = rgb(255, 214, 92) }
 	),
 }
 

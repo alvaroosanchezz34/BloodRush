@@ -25,6 +25,9 @@ return {
 		PerKingSecond = 0.6, -- wearing the crown
 		Dethroned = 30, -- for absorbing the king
 	},
+	-- Times that absorbing the same player counts in one life: a friend who lets themselves be
+	-- absorbed again and again is not a merit. Those of the own group never count.
+	SamePlayer = 3,
 
 	-- Experience needed to go from one level to the next: First, First + Step, ...
 	Levels = {

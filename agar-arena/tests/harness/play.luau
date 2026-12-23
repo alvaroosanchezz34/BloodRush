@@ -17,6 +17,7 @@ local THICKNESS = 0.05 -- of every part of the game
 
 local play = {
 	TOP_SPEED = 42, -- of a new cell, in studs per second
+	WEEK = 2976, -- the one of Engine.DATE, as in Calendar
 }
 
 -- Fails if any script raised an error or wrote a warning.
@@ -120,6 +121,17 @@ end
 -- same (see Stores), so that it serves for a server of any of the two kinds.
 function play.fill(data: any, name: string, values: any)
 	data.Stores[name], data.Stores[`{name}/Studio`] = values, values
+end
+
+-- Writes the list of a week of the cup: the points of each user. `week` is 0 for the one of
+-- Engine.DATE, -1 for the one before it... See CupService.
+function play.fillCup(data: any, week: number, points: { [number]: number })
+	local period = play.WEEK + week
+	local list = {}
+	for userId, each in points do
+		list[tostring(userId)] = period * 1e7 + each
+	end
+	play.fill(data, `Cup1_{period % 5 + 1}`, list)
 end
 
 -- What a data store has about a player who has been here before.

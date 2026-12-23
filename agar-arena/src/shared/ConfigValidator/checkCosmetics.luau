@@ -46,7 +46,8 @@ local function checkUnlock(config: any, item: any, check: Check)
 	elseif lists[kind] then
 		check(lists[kind][value] ~= nil, `{item.Id} comes from a {kind} that does not exist: {value}`)
 	else
-		check(kind == "Chest", `{item.Id} is unlocked by something unknown: {kind}`)
+		-- The places of the cup are in checkCup.
+		check(kind == "Chest" or kind == "Cup", `{item.Id} is unlocked by something unknown: {kind}`)
 	end
 end
 

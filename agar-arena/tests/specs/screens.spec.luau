@@ -33,7 +33,12 @@ local PLAYER = {
 	Owned = { Fox = true, Viking = true, Rainbow = true, Fireworks = true, Dragon = true },
 	Look = { Skin = "Fox", Paint = "Violet", Hat = "Viking", Trail = "Rainbow", Burst = "Fireworks" },
 	Month = { Period = 2027 * 12, Points = 14.9 * TIER, Premium = true, Claimed = { F1 = true, P1 = true } },
-	Week = { Period = 2976, Counts = { Pellets = 2345, KingSeconds = 123, Absorbed = 45 } },
+	Week = {
+		Period = play.WEEK,
+		Counts = { Pellets = 2345, KingSeconds = 123, Absorbed = 45 },
+		Best = { 1234, 1000, 900, 800, 700, 600, 500, 400, 300, 200 },
+		Claimed = { ["1"] = true, ["2"] = true, ["3"] = true },
+	},
 	Day = { Period = 20834, Counts = { Pellets = 5, Seconds = 333 }, Done = { ["1"] = true } },
 }
 -- Everything that is paid with Robux has a price.
@@ -48,10 +53,17 @@ return function(test)
 	-- Opens every screen of the menu on a device. Calls `look` with each one.
 	local function visit(screen: any, locale: string, look: (client: any, name: string, root: any) -> ())
 		local data = play.savedData(1, PLAYER)
-		play.fill(data, "BestMass1", {})
+		local records, thisWeek, lastWeek = {}, {}, {}
 		for user = 11, 20 do
-			data.Stores.BestMass1[tostring(user)] = 12000 - user
+			records[tostring(user)] = 12000 - user
 		end
+		for user = 11, 110 do
+			thisWeek[user] = 12345 - 100 * (user - 10)
+			lastWeek[user] = 23456 - user
+		end
+		play.fill(data, "BestMass1", records)
+		play.fillCup(data, 0, thisWeek)
+		play.fillCup(data, -1, lastWeek)
 		local engine, _, ana, beto, carla = start(
 			{ Wild = true, Data = data, Date = WEEKEND, Friends = { "1 2" }, Changes = PRODUCTS },
 			{ screens.client(screen, locale), { Name = "MMMMMMMMMMMMMMMMMMMM" }, { Name = "WWWWWWWWWWWWWWWWWWWA" } }
@@ -75,7 +87,14 @@ return function(test)
 		open("Pass", {})
 		open("Missions", {})
 		open("Collection", { "Paint", "Hat", "Trail", "Burst" })
-		open("Records", {})
+		open("Cup", { "PrizesTab", "RecordsTab", "WeekTab" })
+		-- The two other things that the card of the player can say.
+		local cup = ana:Require("Client/Controllers/CupController").State
+		cup.Counts = false
+		open("Cup", {})
+		cup.Counts = true
+		ana:Require("Client/Controllers/ProfileController").Profile.Week.Best = { 9 }
+		open("Cup", {})
 		open("Settings", {})
 		open("Help", {})
 

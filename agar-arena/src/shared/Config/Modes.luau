@@ -44,6 +44,7 @@ export type Mode = {
 	Decay: number, -- times the usual loss of mass of the big ones
 	Experience: number, -- times the usual one
 	Ranked: boolean, -- whether it counts for the biggest cells ever
+	Cup: number, -- points for the weekly cup, times the usual ones (see Config.Cup)
 	ShowsParty: boolean, -- the members of a group see on the map where the others are
 	Teams: number, -- 0: everybody for themselves
 	Round: Round?, -- nil: it never ends
@@ -65,6 +66,7 @@ local LIST: { Mode } = {
 		Decay = 1,
 		Experience = 1,
 		Ranked = true,
+		Cup = 1,
 		ShowsParty = true,
 		Teams = 0,
 		Round = nil,
@@ -84,6 +86,7 @@ local LIST: { Mode } = {
 		Decay = 1,
 		Experience = 1,
 		Ranked = false,
+		Cup = 1.5, -- a life never lasts more than the round
 		ShowsParty = true,
 		Teams = 3,
 		Round = {
@@ -111,6 +114,7 @@ local LIST: { Mode } = {
 		Decay = 1,
 		Experience = 1,
 		Ranked = false,
+		Cup = 1.5,
 		ShowsParty = false, -- knowing where a friend is decides too much when nobody comes back
 		Teams = 0,
 		Round = {
@@ -138,6 +142,7 @@ local LIST: { Mode } = {
 		Decay = 8,
 		Experience = 1.5, -- nobody gets as big as in the others
 		Ranked = false,
+		Cup = 1,
 		ShowsParty = true,
 		Teams = 0,
 		Round = nil,

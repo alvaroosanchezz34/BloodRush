@@ -21,7 +21,7 @@ export type Burst = {
 }
 
 local rgb = Color3.fromRGB
-local level, gacha, pass, CHEST = Unlock.level, Unlock.gacha, Unlock.pass, Unlock.CHEST
+local level, gacha, pass, cup, CHEST = Unlock.level, Unlock.gacha, Unlock.pass, Unlock.cup, Unlock.CHEST
 
 local function burst(
 	id: string,
@@ -172,6 +172,13 @@ local LIST: { Burst } = {
 		rgb(255, 240, 150),
 		rgb(150, 236, 255),
 	}, 22, 0.59, 2.9, 0.9, { rgb(255, 146, 196), rgb(150, 236, 255) }),
+
+	-- The weekly cup -------------------------------------------------------------
+	burst("Ovation", 3, cup(25), "Star", {
+		rgb(255, 205, 76),
+		WHITE,
+		rgb(255, 232, 150),
+	}, 26, 0.58, 3, 1.1, { rgb(255, 205, 76), WHITE }),
 }
 
 return LIST

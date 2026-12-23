@@ -23,7 +23,8 @@ export type Trail = {
 type Shape = { Size: number, Gap: number, Seconds: number, Spread: number, Spin: number }
 
 local rgb = Color3.fromRGB
-local level, gacha, pass, pack, CHEST = Unlock.level, Unlock.gacha, Unlock.pass, Unlock.pack, Unlock.CHEST
+local level, gacha, pass, pack, cup, CHEST =
+	Unlock.level, Unlock.gacha, Unlock.pass, Unlock.pack, Unlock.cup, Unlock.CHEST
 
 local function trail(
 	id: string,
@@ -196,6 +197,16 @@ local LIST: { Trail } = {
 		"Drop",
 		{ rgb(86, 90, 118), rgb(58, 60, 84), rgb(122, 126, 154) },
 		{ Size = 0.7, Gap = 0.4, Seconds = 1.1, Spread = 0.35, Spin = 0 }
+	),
+
+	-- The weekly cup -------------------------------------------------------------
+	trail(
+		"Medals",
+		4,
+		cup(10),
+		"Medal",
+		{ rgb(255, 205, 76), rgb(214, 226, 248), rgb(240, 166, 104) },
+		{ Size = 0.42, Gap = 1.1, Seconds = 1.3, Spread = 0.55, Spin = 0 }
 	),
 }
 

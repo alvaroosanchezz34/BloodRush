@@ -29,6 +29,7 @@ local STUDIO_KEYS: { { Key: Enum.KeyCode, Command: string, Text: string } } = {
 	{ Key = Enum.KeyCode.X, Command = "Learn", Text = "experience" },
 	{ Key = Enum.KeyCode.G, Command = "Rich", Text = "sparks and tickets" },
 	{ Key = Enum.KeyCode.P, Command = "Tier", Text = "tier of the pass" },
+	{ Key = Enum.KeyCode.C, Command = "Cup", Text = "first in the cup" },
 	{ Key = Enum.KeyCode.N, Command = "Skip", Text = "next part of the round" },
 }
 

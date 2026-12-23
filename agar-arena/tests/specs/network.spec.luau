@@ -84,8 +84,8 @@ return function(test)
 			local history = play.recordServer(server)
 			play.join(engine, ana, beto)
 			-- Close enough to see each other all the time.
-			play.put(server, ana, { -40, 0, 30 })
-			play.put(server, beto, { 40, 0, 30 })
+			play.put(server, ana, { -20, 0, 30 })
+			play.put(server, beto, { 20, 0, 30 })
 			play.steerInCircles(ana, 100)
 			play.steerInCircles(beto, -100)
 			engine:Run(3) -- the first guess of the delay can need one correction

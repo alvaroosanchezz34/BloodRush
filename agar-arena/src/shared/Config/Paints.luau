@@ -25,7 +25,7 @@ export type Paint = {
 type Extras = { Rim: Color3?, Core: Color3?, Cycle: { Color3 }?, CycleSeconds: number? }
 
 local rgb = Color3.fromRGB
-local level, pass, pack, CHEST = Unlock.level, Unlock.pass, Unlock.pack, Unlock.CHEST
+local level, pass, pack, cup, CHEST = Unlock.level, Unlock.pass, Unlock.pack, Unlock.cup, Unlock.CHEST
 
 local function paint(id: string, rarity: number, unlock: Unlock.Unlock, color: Color3, extras: Extras?): Paint
 	local more: Extras = extras or {}
@@ -113,6 +113,14 @@ local LIST: { Paint } = {
 	}),
 	paint("Gold", 4, pack(2), rgb(255, 204, 72), { Rim = rgb(255, 240, 176), Core = rgb(255, 250, 220) }),
 	paint("Shadow", 4, pack(3), rgb(40, 42, 62), { Rim = rgb(214, 44, 66), Core = rgb(255, 110, 120) }),
+
+	-- The weekly cup -------------------------------------------------------------
+	paint("Medalist", 3, cup(50), rgb(255, 205, 76), {
+		Rim = rgb(255, 250, 232),
+		Core = rgb(255, 255, 255),
+		Cycle = { rgb(255, 205, 76), rgb(206, 218, 242), rgb(232, 156, 96) },
+		CycleSeconds = 6,
+	}),
 }
 
 return LIST

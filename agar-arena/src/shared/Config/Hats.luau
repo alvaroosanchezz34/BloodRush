@@ -24,7 +24,8 @@ export type Hat = {
 local rgb = Color3.fromRGB
 local disc, box = Figure.disc, Figure.box
 local join, mirror = Figure.join, Figure.mirror
-local level, gacha, pass, pack, CHEST = Unlock.level, Unlock.gacha, Unlock.pass, Unlock.pack, Unlock.CHEST
+local level, gacha, pass, pack, cup, CHEST =
+	Unlock.level, Unlock.gacha, Unlock.pass, Unlock.pack, Unlock.cup, Unlock.CHEST
 
 local INK = rgb(34, 34, 52)
 local FELT = rgb(68, 68, 102) -- a black that can be seen in a dark arena
@@ -64,6 +65,25 @@ local function laurel(out: number, lean: number, color: Color3): { Figure.Shape 
 		local x = (edge + out) * math.sin(math.rad(along))
 		local z = edge - (edge + out) * math.cos(math.rad(along))
 		table.move(mirror(box(x, z, 0.085, 0.17, along + lean, color, 1)), 1, 2, #shapes + 1, shapes)
+	end
+	return shapes
+end
+
+-- Four feathers on each side that come out from behind the cell, the longest one on top.
+local function wings(light: Color3, shade: Color3): { Figure.Shape }
+	local shapes: { Figure.Shape } = {}
+	for index, feather in { { 25, 0.4 }, { 42, 0.3 }, { 60, 0.23 }, { 78, 0.2 } } do
+		local angle, length = feather[1], feather[2]
+		local x, z = math.sin(math.rad(angle)), -math.cos(math.rad(angle))
+		local color = if index % 2 == 1 then light else shade
+		for _, shape in
+			{
+				box(0.25 + x * length / 2, 0.22 + z * length / 2, 0.09, length, angle, color, -index),
+				disc(0.25 + x * length, 0.22 + z * length, 0.045, color, -index),
+			}
+		do
+			table.move(mirror(shape), 1, 2, #shapes + 1, shapes)
+		end
 	end
 	return shapes
 end
@@ -449,6 +469,9 @@ local LIST: { Hat } = {
 			mirror(disc(0.497, -0.312, 0.045, GOLD, -1))
 		)
 	),
+
+	-- The weekly cup -------------------------------------------------------------
+	hat("Wings", 4, cup(3), 1.25, wings(WHITE, rgb(178, 206, 255))),
 }
 
 return LIST

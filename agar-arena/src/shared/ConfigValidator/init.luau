@@ -10,6 +10,7 @@ local InputCodec = require(script.Parent.Net.InputCodec)
 local SnapshotCodec = require(script.Parent.Net.SnapshotCodec)
 
 local checkCosmetics = require(script.checkCosmetics)
+local checkCup = require(script.checkCup)
 local checkEconomy = require(script.checkEconomy)
 local checkModes = require(script.checkModes)
 local checkNumber = require(script.checkNumber)
@@ -97,6 +98,7 @@ local RULES: { Rule } = {
 	{ Path = "Contest.Levels.First", Min = 1, Max = 1e6 },
 	{ Path = "Contest.Levels.Step", Min = 0, Max = 1e6 },
 	{ Path = "Contest.Levels.Max", Min = 1, Max = 1000, Integer = true },
+	{ Path = "Contest.SamePlayer", Min = 1, Max = 1000, Integer = true },
 
 	{ Path = "Bots.Wears.Skin", Min = 0, Max = 1 },
 	{ Path = "Bots.Wears.Hat", Min = 0, Max = 1 },
@@ -153,6 +155,15 @@ local RULES: { Rule } = {
 	{ Path = "Party.MaxMembers", Min = 2, Max = 6, Integer = true }, -- six fit in its window
 	{ Path = "Party.InviteSeconds", Min = 5, Max = 300 },
 	{ Path = "Party.QuietSeconds", Min = 0, Max = 3600 },
+
+	{ Path = "Cup.Lives", Min = 1, Max = 50, Integer = true },
+	{ Path = "Cup.Full", Min = 1, Max = 1e6 },
+	{ Path = "Cup.Places", Min = 1, Max = 100, Integer = true }, -- what Roblox gives at once
+	{ Path = "Cup.MinPoints", Min = 1, Max = 1e6, Integer = true },
+	{ Path = "Cup.Lists", Min = 3, Max = 20, Integer = true },
+	{ Path = "Cup.RefreshSeconds", Min = 30, Max = 3600 },
+	{ Path = "Cup.SubmitSeconds", Min = 10, Max = 300 },
+	{ Path = "Cup.SettleSeconds", Min = 120, Max = 86400 },
 
 	{ Path = "Progress.AutosaveSeconds", Min = 30, Max = 3600 },
 	{ Path = "Progress.SoonSeconds", Min = 6, Max = 120 },
@@ -364,6 +375,7 @@ function ConfigValidator.validate(config: any): { string }
 		checkModes(config, check)
 		checkCosmetics(config, check)
 		checkEconomy(config, check)
+		checkCup(config, check)
 	end
 	checkSettings(config, check)
 	checkText(config, check)

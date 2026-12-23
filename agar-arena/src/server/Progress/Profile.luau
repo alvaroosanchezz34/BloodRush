@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local Cup = require(Shared.Economy.Cup)
 local Choices = require(Shared.Progress.Choices)
 local Items = require(Shared.Progress.Items)
 
@@ -31,8 +32,9 @@ local COUNTERS = {
 	"TeamWins",
 	"Sparks",
 }
--- The highest one stays. LevelPaid is the last level whose prize has been given.
-local HIGHEST = { "BestMass", "LevelPaid" }
+-- The highest one stays. LevelPaid is the last level whose prize has been given, and CupPaid
+-- the last week.
+local HIGHEST = { "BestMass", "LevelPaid", "CupPaid" }
 -- Names that are there or not, and are never taken out.
 local SETS = { "Owned", "Codes", "Receipts" }
 local TERMS = { "Day", "Week", "Month" }
@@ -61,7 +63,7 @@ export type Profile = typeof(setmetatable(
 ))
 
 local function isNumber(value: any): boolean
-	return type(value) == "number" and value == value -- which is false only for NaN
+	return type(value) == "number" and math.abs(value) < math.huge -- which is false for NaN
 end
 
 local function isTrue(value: any): boolean
@@ -104,6 +106,19 @@ local function readLook(raw: any): Data
 	return look
 end
 
+-- What the lives that count for the cup are worth.
+local function readBest(raw: any): { number }
+	local best: { number } = {}
+	if type(raw) == "table" then
+		for _, worth in raw do
+			if amount(worth) > 0 then
+				table.insert(best, worth)
+			end
+		end
+	end
+	return Cup.best(best, {})
+end
+
 local function readTerm(raw: any): Data?
 	if type(raw) ~= "table" or not isNumber(raw.Period) then
 		return nil
@@ -113,6 +128,7 @@ local function readTerm(raw: any): Data?
 		Counts = entries(raw.Counts, isNumber),
 		Points = amount(raw.Points),
 		Premium = raw.Premium == true,
+		Best = readBest(raw.Best),
 	}
 	for _, name in TERM_SETS do
 		term[name] = entries(raw[name], isTrue)
@@ -199,6 +215,7 @@ local function mergeTerm(old: Data?, new: Data?): Data?
 		Counts = combine(a.Counts, b.Counts, count),
 		Points = (a.Points or 0) + (b.Points or 0),
 		Premium = a.Premium == true or b.Premium == true,
+		Best = Cup.best(a.Best or {}, b.Best or {}),
 	}
 	for _, name in TERM_SETS do
 		term[name] = combine(a[name], b[name], replace)
@@ -230,6 +247,15 @@ function Profile.merge(data: Data, changes: Data): Data
 	return merged
 end
 
+-- Whether what is stored with that name can have more inside than what this version knows.
+-- What there is of a day, a week or a month that is over is not needed any more.
+local function isOpen(name: string, old: any, new: any): boolean
+	if type(old) ~= "table" then
+		return false
+	end
+	return name == "Look" or name == "Settings" or (table.find(TERMS, name) ~= nil and old.Period == new.Period)
+end
+
 -- What has to be stored: what there was, with the changes on top of it. What this version
 -- does not know stays as it was: after an update the old servers go on for hours, and they
 -- must not erase what the new ones save.
@@ -240,7 +266,7 @@ function Profile.save(raw: any, changes: Data): Data
 		for name, value in raw :: Data do
 			if saved[name] == nil then
 				saved[name] = value
-			elseif (name == "Look" or name == "Settings") and type(value) == "table" then
+			elseif isOpen(name, value, saved[name]) then
 				saved[name] = combine(value, saved[name], replace)
 			end
 		end
@@ -279,6 +305,10 @@ end
 
 function Profile.LevelPaid(self: Profile): number
 	return self:_all().LevelPaid
+end
+
+function Profile.CupPaid(self: Profile): number
+	return self:_all().CupPaid
 end
 
 -- The number of lives is the way to know whether somebody is new.

@@ -1,7 +1,8 @@
 --!strict
 --[[
-	RecordsWindow
-	The biggest cells of all the servers and the figures of this player.
+	CupRecords
+	The part of CupWindow with the biggest cells ever, of all the servers, and the figures of
+	this player.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,30 +13,28 @@ local Choices = require(Shared.Progress.Choices)
 local Levels = require(Shared.Progress.Levels)
 
 local Ui = require(script.Parent.Ui)
-local WindowView = require(script.Parent.WindowView)
 local say = require(script.Parent.say)
 
 local COLORS = Config.Theme.Ui
 local FONTS = Config.Theme.Fonts
 local PLACES = Config.Progress.Records.Places
-local WIDTH = 720
-local LEFT_WIDTH, RIGHT_LEFT, RIGHT_WIDTH = 350, 400, 270
-local TITLE_HEIGHT, ROW_HEIGHT = 32, 27
-local HEIGHT = TITLE_HEIGHT + PLACES * ROW_HEIGHT + 4
+local LEFT_WIDTH, RIGHT_LEFT = 350, 400
+local TITLE_HEIGHT = 30
+local FIGURE_HEIGHT = 38
 
 export type Records = {
 	Available: boolean,
 	List: { { Name: string, Mass: number } },
 }
 
-export type RecordsWindow = {
-	Window: WindowView.WindowView,
+export type CupRecords = {
+	Frame: Frame,
 	Show: (profile: Choices.Profile, records: Records) -> (),
 }
 
 type Row = { Frame: Frame, Name: TextLabel, Value: TextLabel }
 
-local RecordsWindow = {}
+local CupRecords = {}
 
 local function title(parent: Instance, x: number, width: number, text: string)
 	Ui.text({
@@ -77,10 +76,11 @@ local function newRow(parent: Instance, index: number, x: number, width: number,
 	return { Frame = frame, Name = name, Value = value }
 end
 
-function RecordsWindow.new(parent: Instance): RecordsWindow
-	local window = WindowView.new(parent, "Records", WIDTH, HEIGHT)
-	title(window.Content, 2, LEFT_WIDTH, say("WorldRecords"))
-	title(window.Content, RIGHT_LEFT, RIGHT_WIDTH, say("YourRecords"))
+function CupRecords.new(parent: Instance, width: number, height: number): CupRecords
+	local frame = Ui.group({ Name = "Records", Parent = parent })
+	local rightWidth, rowHeight = width - RIGHT_LEFT, (height - TITLE_HEIGHT) / PLACES
+	title(frame, 2, LEFT_WIDTH, say("WorldRecords"))
+	title(frame, RIGHT_LEFT, rightWidth, say("YourRecords"))
 	local message = Ui.text({
 		Name = "Message",
 		Position = UDim2.fromOffset(2, TITLE_HEIGHT),
@@ -89,22 +89,22 @@ function RecordsWindow.new(parent: Instance): RecordsWindow
 		TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		Parent = window.Content,
+		Parent = frame,
 	})
 	local places: { Row } = {}
 	for index = 1, PLACES do
-		places[index] = newRow(window.Content, index, 2, LEFT_WIDTH, ROW_HEIGHT)
+		places[index] = newRow(frame, index, 2, LEFT_WIDTH, rowHeight)
 		places[index].Name.TextColor3 = if index == 1 then COLORS.Gold else COLORS.Text
 	end
 	local own: { Row } = {}
 	for index = 1, 6 do
-		own[index] = newRow(window.Content, index, RIGHT_LEFT, RIGHT_WIDTH, 36)
+		own[index] = newRow(frame, index, RIGHT_LEFT, rightWidth, FIGURE_HEIGHT)
 		own[index].Name.TextColor3 = COLORS.MutedText
 		own[index].Value.TextSize = 18
 	end
 
 	return {
-		Window = window,
+		Frame = frame,
 		Show = function(profile: Choices.Profile, records: Records)
 			message.Visible = #records.List == 0
 			message.Text = say(if records.Available then "NoRecords" else "RecordsUnavailable")
@@ -133,4 +133,4 @@ function RecordsWindow.new(parent: Instance): RecordsWindow
 	}
 end
 
-return RecordsWindow
+return CupRecords

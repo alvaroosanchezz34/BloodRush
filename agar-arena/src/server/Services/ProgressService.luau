@@ -8,7 +8,8 @@
 
 	WorldEvent messages, to its player:
 	  "Profile", Choices.Profile       when something has changed
-	  "Reward", { Source, Won, ... }   something has been given (see also EconomyService)
+	  "Reward", { Source, Won, ... }   something has been given without asking for it (see
+	                                   also EconomyService)
 	SaveChoice (client -> server): name, value   a cosmetic or a setting
 ]]
 
@@ -32,11 +33,14 @@ local RosterService = require(script.Parent.RosterService)
 
 type Session = PlayerService.Session
 
+-- Something that has been given, and why. Place is only for the cup.
+export type Reward = { Source: string, Won: { Economy.Won }, Place: number? }
+
 type Entry = {
 	Profile: Profile.Profile,
 	Loading: boolean,
 	FreePaint: number, -- the one that the player has without choosing any
-	Gifts: { Economy.Won }, -- given and not told yet, because the client was not ready
+	Rewards: { Reward }, -- not told yet, because the client was not ready
 	SaveAt: number, -- when it has to be saved at the latest
 }
 
@@ -54,8 +58,9 @@ local today = 0 -- the last day in which everybody was put up to date
 
 local ProgressService = {
 	Priority = 15,
-	NewBest = Signal.new(), -- (userId, mass) somebody has beaten their own best mass
+	LifeAdded = Signal.new(), -- (session, life) it is already in the profile
 	Settled = Signal.new(), -- (session) their profile is known and up to date
+	Closing = Signal.new(), -- the server is about to close: whatever is not saved has to be
 }
 
 local function keyOf(userId: number): string
@@ -72,9 +77,12 @@ local function refresh(session: Session)
 	view.Saved = entry.Profile.Known and Stores.Available
 	RosterService:SetOutfit(session.Contender, Choices.outfit(view.Look, entry.FreePaint))
 	PlayerService:Tell(session, "Profile", view)
-	if session.Ready and #entry.Gifts > 0 then
-		PlayerService:Tell(session, "Reward", { Source = "Settle", Won = entry.Gifts })
-		entry.Gifts = {}
+	if session.Ready then
+		-- After the profile, so that the client shows them over what there is now.
+		for _, reward in entry.Rewards do
+			PlayerService:Tell(session, "Reward", reward)
+		end
+		entry.Rewards = {}
 	end
 end
 
@@ -82,9 +90,20 @@ ProgressService.Refresh = function(_self: any, session: Session)
 	refresh(session)
 end
 
+-- Tells a player what they have been given, as soon as their client can hear it.
+function ProgressService.Reward(_self: any, session: Session, reward: Reward)
+	local entry = entries[session]
+	if entry then
+		table.insert(entry.Rewards, reward)
+		refresh(session)
+	end
+end
+
 local function settle(session: Session, entry: Entry)
 	local won = Economy.settle(entry.Profile, os.time())
-	table.move(won, 1, #won, #entry.Gifts + 1, entry.Gifts)
+	if #won > 0 then
+		table.insert(entry.Rewards, { Source = "Settle", Won = won })
+	end
 	refresh(session)
 	ProgressService.Settled:Fire(session)
 end
@@ -170,12 +189,8 @@ end
 -- Adds a finished life.
 function ProgressService.AddLife(_self: any, session: Session, life: Levels.Life): Economy.Outcome
 	local entry = entries[session]
-	local before = entry.Profile:View().BestMass
-	local outcome = Economy.finishLife(entry.Profile, life, os.time())
-	local best = entry.Profile:View().BestMass
-	if best > before then
-		ProgressService.NewBest:Fire(session.Player.UserId, best)
-	end
+	local outcome = Economy.finishLife(entry.Profile, life, os.time(), PlayerService:IsPrivate())
+	ProgressService.LifeAdded:Fire(session, life)
 	refresh(session)
 	return outcome
 end
@@ -189,7 +204,7 @@ function ProgressService.Init(_self: any)
 			Profile = Profile.new(),
 			Loading = true,
 			FreePaint = session.Contender.Outfit.Paint,
-			Gifts = {},
+			Rewards = {},
 			SaveAt = os.clock() + PROGRESS.AutosaveSeconds,
 		}
 		load(session)
@@ -225,11 +240,12 @@ end
 
 -- Saves everybody and waits until it is done, because the server is about to close.
 function ProgressService.Close(_self: any)
+	ProgressService.Closing:Fire()
 	for session, entry in entries do
 		task.spawn(save, session, entry)
 	end
 	local start = os.clock()
-	while unfinished > 0 and os.clock() - start < CLOSE_SECONDS do
+	while (unfinished > 0 or Stores.Pending > 0) and os.clock() - start < CLOSE_SECONDS do
 		task.wait(0.1)
 	end
 end

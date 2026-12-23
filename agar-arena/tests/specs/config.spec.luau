@@ -120,6 +120,14 @@ return function(test)
 			{ "Contest.King.Margin", 0.9 },
 			{ "Contest.Levels.Max", 0 },
 			{ "Contest.Experience.PerMass", -1 },
+			{ "Contest.SamePlayer", 0 }, -- absorbing somebody would never count
+			{ "Modes.Classic.Cup", -1, "Modes.1.Cup" },
+			{ "Party.MaxMembers", 7 }, -- they do not fit in its window
+			{ "Cup.Lives", 0 },
+			{ "Cup.Places", 101 }, -- more than what Roblox gives at once
+			{ "Cup.Lists", 2 }, -- the one of this week would be cleaned too soon
+			{ "Cup.RefreshSeconds", 5 },
+			{ "Cup.SubmitSeconds", 1 },
 			{ "Bots.ThinkTicks", 0 },
 			{ "Quality.Automatic.Start", 4 },
 			{ "Progress.AutosaveSeconds", 1 }, -- more requests than what Roblox allows
@@ -207,6 +215,15 @@ return function(test)
 			{ "Missions.Day.Kinds.1.Goals", { 0 } },
 			{ "Economy.LevelUp.Kind", "Ticket" },
 			{ "Economy.Gifts", {} },
+			{ "Cup.Prizes.2.Place", 1 }, -- the same as the one before
+			{ "Cup.Prizes.6.Place", 90 }, -- the last ones of the list win nothing
+			{ "Cup.Prizes.1.Goods.1.Kind", "Cake" },
+			{ "Cup.Prizes.1.Goods.1.Count", 0 },
+			{ "Cup.Prizes.3.Place", 9 }, -- a cosmetic was for the first ten
+			{ "Cup.Goals.2.Points", 1000 }, -- the same as the one before
+			{ "Cup.Goals.1.Good.Kind", "Cake" },
+			{ "Cup.SettleSeconds", 119 },
+			{ "Cup.SubmitSeconds", 301 },
 			{ "Sounds.Effects.Eat.Volume", 2 },
 			{ "Sounds.Effects.Eat.Speed", 0 },
 		}

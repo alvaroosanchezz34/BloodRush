@@ -14,7 +14,7 @@ local Vector2 = roblox.Vector2
 local canvas, checkQuiet, start, world = play.canvas, play.quiet, play.start, play.world
 local savedData, visible = play.savedData, play.shown
 
-local WINDOWS = { "Shop", "Chests", "Pass", "Missions", "Collection", "Records", "Settings", "Help" }
+local WINDOWS = { "Shop", "Chests", "Pass", "Missions", "Collection", "Cup", "Settings", "Help" }
 -- Somebody who has already received the welcome and the prizes of the first level.
 local KNOWN = { Version = 2, Lives = 1, LevelPaid = 1 }
 
@@ -175,6 +175,16 @@ return function(test)
 		checkQuiet(later)
 	end)
 
+	-- The part of the window of the cup with the records.
+	local function openRecords(engine: any, client: any): any
+		local content = play.open(engine, client, "Cup").Content
+		check.equal(content.Records.Visible, false, "the records, before their tab")
+		client:Click(content.RecordsTab)
+		check.equal(content.Records.Visible, true, "the records")
+		check.equal(content.Week.Visible, false, "the list of the week")
+		return content.Records
+	end
+
 	test("the records show the best of all the servers and those of the player", function()
 		local data = savedData(1, {
 			Version = 1,
@@ -190,9 +200,9 @@ return function(test)
 		play.fill(data, "BestMass1", { ["7"] = 5000, ["8"] = 900, ["9"] = 3100 })
 		local engine, _, ana = start({ Data = data }, { {} })
 		engine:Run(5)
-		play.open(engine, ana, "Records")
+		local records = openRecords(engine, ana)
 		local own, worldRows = {}, {}
-		for _, row in canvas(ana).Records.Content:GetChildren() do
+		for _, row in records:GetChildren() do
 			if string.sub(row.Name, 1, 3) == "Row" and row.Visible then
 				local list = if row.Position.X.Offset > 300 then own else worldRows
 				list[tonumber(string.sub(row.Name, 4))] = row:FindFirstChild("Name").Text .. " " .. row.Value.Text
@@ -203,12 +213,12 @@ return function(test)
 			table.concat(own, ", "),
 			"Biggest mass 812, Lives 1,009, Absorbed in total 41, Total time as king 1:15, Rounds won 5, Level 1"
 		)
-		check.equal(canvas(ana).Records.Content.Message.Visible, false)
+		check.equal(records.Message.Visible, false)
 
 		local empty, _, beto = start({}, { {} })
 		empty:Run(5)
 		play.dismiss(empty, beto)
-		check.equal(play.open(empty, beto, "Records").Content.Message.Text, "Nobody yet. It could be you!")
+		check.equal(openRecords(empty, beto).Message.Text, "Nobody yet. It could be you!")
 		checkQuiet(engine)
 	end)
 
@@ -219,8 +229,7 @@ return function(test)
 		engine:Run(15)
 		play.dismiss(engine, ana)
 		check.equal(canvas(ana).Menu.Notice.Text, "Ahora mismo no se puede guardar tu progreso")
-		local records = play.open(engine, ana, "Records").Content
-		check.equal(records.Message.Text, "Los récords no están disponibles ahora mismo")
+		check.equal(openRecords(engine, ana).Message.Text, "Los récords no están disponibles ahora mismo")
 	end)
 
 	test("the keys to play only work once the screen has been there for a moment", function()

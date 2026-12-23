@@ -33,6 +33,12 @@ local LINES: { { Text: string, Draw: (parent: GuiObject, color: Color3) -> () } 
 			Pictures.icon(parent, "Friends")
 		end,
 	},
+	{
+		Text = "HelpCup",
+		Draw = function(parent: GuiObject)
+			Pictures.icon(parent, "Cup")
+		end,
+	},
 	{ Text = "HelpLooks", Draw = Pictures.dressed },
 }
 
@@ -62,7 +68,7 @@ function HelpWindow.new(parent: Instance): WindowView.WindowView
 				TextSize = 15,
 				TextWrapped = true,
 				TextXAlignment = Enum.TextXAlignment.Left,
-				Text = say(line.Text),
+				Text = say(line.Text, { count = Config.Cup.Places }),
 			}),
 		})
 	end

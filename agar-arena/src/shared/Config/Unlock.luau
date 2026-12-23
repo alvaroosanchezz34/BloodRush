@@ -6,7 +6,8 @@
 	"Level" and the statistics of the player (Absorbed, BestMass, KingSeconds, Wins,
 	TeamWins) are reached by playing: Value is how much is needed. The others say who gives
 	it: "Chest" (also sold on its own and in the offers), "Gacha" (Value is the collection),
-	"Pass" (Value is the season) or "Pack" (Value is its position in Config.Shop.Packs).
+	"Pass" (Value is the season), "Pack" (Value is its position in Config.Shop.Packs) or
+	"Cup" (Value is the last place of the weekly cup that wins it).
 ]]
 
 export type Unlock = {
@@ -30,5 +31,6 @@ return {
 	gacha = of("Gacha"),
 	pass = of("Pass"),
 	pack = of("Pack"),
+	cup = of("Cup"),
 	CHEST = of("Chest")(0),
 }

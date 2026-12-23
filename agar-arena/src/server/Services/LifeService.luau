@@ -35,6 +35,10 @@ export type Summary = {
 
 local log = Log.new("LifeService")
 
+-- How many times each colony has absorbed each player, by user.
+local absorbed: { [ArenaWorld.Colony]: { [number]: number } } = {}
+setmetatable(absorbed :: any, { __mode = "k" }) -- each one goes away with its colony
+
 local LifeService = {
 	Priority = 35,
 }
@@ -53,20 +57,34 @@ local function describe(arena: Arena, colony: ArenaWorld.Colony): Levels.Life
 	}
 end
 
+-- Whether absorbing a player has some merit: not when they are of the same group, nor when
+-- it is the same one again and again.
+local function isMerit(colony: ArenaWorld.Colony, loser: RosterService.Contender): boolean
+	local winner = RosterService.Contenders[colony.Owner]
+	if winner and winner.Party > 0 and winner.Party == loser.Party then
+		return false
+	end
+	local times = absorbed[colony] or {}
+	absorbed[colony] = times
+	times[loser.UserId] = (times[loser.UserId] or 0) + 1
+	return times[loser.UserId] <= Config.Contest.SamePlayer
+end
+
 local function giveMerit(arena: Arena, loser: number, winner: number)
 	local colony = arena.World.Colonies[winner]
 	local contender = RosterService.Contenders[loser]
-	if colony and contender then
-		if contender.UserId == 0 then
+	local isWild, isKing = contender ~= nil and contender.UserId == 0, arena.King == loser
+	if colony and contender and (isWild or isMerit(colony, contender)) then
+		if isWild then
 			colony.Wild += 1
 		else
 			colony.Players += 1
 		end
-	end
-	if arena.King == loser then
-		if colony then
+		if isKing then
 			colony.Dethroned += 1
 		end
+	end
+	if isKing then
 		PlayerService:Announce(arena.Index, "KingFell", { By = winner, King = loser })
 	end
 end

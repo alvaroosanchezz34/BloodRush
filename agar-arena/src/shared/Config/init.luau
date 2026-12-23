@@ -39,6 +39,7 @@ return Freeze.deep({
 	Shop = require(script.Shop),
 	Pass = require(script.Pass),
 	Missions = require(script.Missions),
+	Cup = require(script.Cup),
 
 	Settings = require(script.Settings),
 	Progress = require(script.Progress),
