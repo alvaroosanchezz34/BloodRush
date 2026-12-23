@@ -294,22 +294,24 @@ return function(test)
 		check.equal(canvas(ana).Menu.Play.Label.Text, "JUGAR")
 		check.equal(canvas(beto).Menu.Play.Label.Text, "PLAY")
 		play.join(engine, ana, beto, carla)
-		check.equal(canvas(ana).Guide.Text.Text, "Apunta con el ratón para moverte. Come las luces para crecer.")
-		check.equal(canvas(beto).Guide.Text.Text, "Drag your finger to move. Eat the lights to grow.")
+		check.equal(canvas(ana).Guide.Text.Text, "Apunta con el ratón para moverte.\nCome las luces para crecer.")
+		check.equal(canvas(beto).Guide.Text.Text, "Drag your finger to move.\nEat the lights to grow.")
 		check.equal(canvas(carla).Actions.Split.Label.Text, "DIVIDIR")
 		check.equal(canvas(carla).Ranking.Title.Text, "CLASIFICACIÓN")
 		check.equal(canvas(carla).Shield.Text, "Protección durante 3 s")
 	end)
 
 	test("the language of the games goes before that of the menus of Roblox", function()
-		local _, _, ana, beto, carla = start({}, {
+		local _, _, ana, beto, carla, dora = start({}, {
 			{ Locale = "es-es", MenuLocale = "en-us" },
 			{ Locale = "en-us", MenuLocale = "es-es" },
 			{ Locale = "fr-fr", MenuLocale = "es-es" }, -- there is no French
+			{ Locale = "pt-br", MenuLocale = "en-us" },
 		})
 		check.equal(canvas(ana).Menu.Play.Label.Text, "JUGAR")
 		check.equal(canvas(beto).Menu.Play.Label.Text, "PLAY")
 		check.equal(canvas(carla).Menu.Play.Label.Text, "JUGAR")
+		check.equal(canvas(dora).Menu.Play.Label.Text, "JOGAR")
 	end)
 
 	test("the protection counts down and goes away with it", function()

@@ -4,8 +4,12 @@
 	The canvas where the interface lives. Everything is designed for a screen of 1280 x 720
 	and enlarged or reduced to the real one; the canvas always fills it, so each piece can
 	stay next to its edge on a phone, on a tablet or on a big screen.
+
+	A television is seen from far away, so there everything is bigger, and some of them do
+	not show the edges of the picture, so the canvas leaves a margin.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
@@ -14,15 +18,22 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
+local InputController = require(script.Parent.InputController)
 local Fader = require(script.Parent.Parent.View.Fader)
 local Scroll = require(script.Parent.Parent.View.Scroll)
 local create = require(script.Parent.Parent.View.create)
 
 local DESIGN_SIZE = Vector2.new(1280, 720)
 local MIN_SCALE = 0.8
-local MAX_SCALE = 1.6
 local LEAST_SIZE = Vector2.new(700, 390) -- everything fits in a canvas of this size
 local FADE_SECONDS = 0.35
+
+-- Which part of the screen is used, how many times bigger than the design everything is,
+-- and the largest scale.
+type Look = { Share: number, Zoom: number, MaxScale: number }
+
+local NEAR: Look = { Share = 1, Zoom = 1, MaxScale = 1.6 }
+local TELEVISION: Look = { Share = 0.94, Zoom = 1.2, MaxScale = 3.6 }
 
 -- Parts of the Roblox interface that mean nothing in this game.
 local HIDDEN_CORE_GUI = {
@@ -35,6 +46,8 @@ local HIDDEN_CORE_GUI = {
 local scale: UIScale = create("UIScale", {})
 local canvas: Frame = create("Frame", {
 	Name = "Canvas",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
 }, { scale })
@@ -48,7 +61,12 @@ local ScreenController = {
 	Resized = Signal.new(), -- Size has a new value
 	Dimmed = false, -- the arena is behind a menu
 	_screenSize = Vector2.zero,
+	_hasChat = true,
 }
+
+local function isTelevision(): boolean
+	return GuiService.ViewportDisplaySize == Enum.DisplaySize.Large
+end
 
 -- Darkens the arena while something else asks for attention.
 function ScreenController.SetDimmed(self: any, dimmed: boolean)
@@ -58,14 +76,25 @@ end
 
 function ScreenController._fit(self: any, screen: Vector2)
 	self._screenSize = screen
-	local fit = math.min(screen.X / DESIGN_SIZE.X, screen.Y / DESIGN_SIZE.Y)
-	local most = math.min(screen.X / LEAST_SIZE.X, screen.Y / LEAST_SIZE.Y)
-	scale.Scale = math.min(math.clamp(fit, MIN_SCALE, MAX_SCALE), most)
-	canvas.Size = UDim2.fromScale(1 / scale.Scale, 1 / scale.Scale)
+	local look = if isTelevision() then TELEVISION else NEAR
+	local fit = look.Share * look.Zoom * math.min(screen.X / DESIGN_SIZE.X, screen.Y / DESIGN_SIZE.Y)
+	local most = look.Share * math.min(screen.X / LEAST_SIZE.X, screen.Y / LEAST_SIZE.Y)
+	scale.Scale = math.min(math.clamp(fit, MIN_SCALE, look.MaxScale), most)
+	local share = look.Share / scale.Scale
+	canvas.Size = UDim2.fromScale(share, share)
 	-- Without the areas that a notch takes away.
 	local area = gui.AbsoluteSize
-	self.Size = (if area.X > 1 and area.Y > 1 then area else screen) / scale.Scale
+	self.Size = (if area.X > 1 and area.Y > 1 then area else screen) * share
 	self.Resized:Fire()
+end
+
+-- Nobody writes with a gamepad on a television, and Roblox asks not to show the chat there.
+function ScreenController._showChat(self: any)
+	local hasChat = not (isTelevision() and InputController.Scheme == "Gamepad")
+	if hasChat ~= self._hasChat then
+		self._hasChat = hasChat
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, hasChat)
+	end
 end
 
 function ScreenController.Init(_self: any)
@@ -94,15 +123,21 @@ function ScreenController.Init(_self: any)
 		DisplayOrder = 2,
 		Parent = playerGui,
 	}, { canvas })
-	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		ScreenController._screenSize = Vector2.zero -- it is measured again on the next frame
-	end)
+	local function measure() -- on the next frame
+		ScreenController._screenSize = Vector2.zero
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(measure)
+	GuiService:GetPropertyChangedSignal("ViewportDisplaySize"):Connect(measure)
 end
 
-function ScreenController.Start(_self: any)
+function ScreenController.Start(self: any)
 	for _, kind in HIDDEN_CORE_GUI do
 		StarterGui:SetCoreGuiEnabled(kind, false)
 	end
+	self:_showChat()
+	InputController.SchemeChanged:Connect(function()
+		self:_showChat()
+	end)
 	-- There is no character to reset. The Roblox scripts that provide this option load on
 	-- their own time, hence the retries.
 	for _ = 1, 20 do

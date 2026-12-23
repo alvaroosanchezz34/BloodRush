@@ -178,14 +178,15 @@ local function extent(box: Box): (Box, number)
 	local label = box.Instance
 	local width, height = box.Right - box.Left, box.Bottom - box.Top
 	local size = label.TextSize * box.Scale
-	local length = (utf8.len(label.Text) or 0) * size * WIDTHS[label.Font.Name]
-	local lines = 1
-	if label.TextWrapped then
+	local length, lines = 0, 0
+	for _, paragraph in string.split(label.Text, "\n") do
+		local each = (utf8.len(paragraph) or 0) * size * WIDTHS[label.Font.Name]
+		length = math.max(length, each)
 		-- Lines are cut between words, so part of each one is lost.
-		lines = if length <= width then 1 else math.ceil(length / (width * 0.92))
+		lines += if each <= width or not label.TextWrapped then 1 else math.ceil(each / (width * 0.92))
 	end
 	local fits = if label.TextWrapped then math.max(math.floor(height / size / LINE_HEIGHT), 1) else 1
-	local wide = if lines > 1 then width else length
+	local wide = if label.TextWrapped then math.min(length, width) else length
 	if label.TextTruncate.Name ~= "None" then
 		wide = math.min(wide, width)
 	end

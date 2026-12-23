@@ -101,7 +101,7 @@ return function(test)
 			return list[below(#list) + 1]
 		end
 		local function join(userId: number): any
-			local options = screens.client(pick(screens.LIST), pick({ "en-us", "es-es" }))
+			local options = screens.client(pick(screens.LIST), pick(screens.LOCALES))
 			options.UserId = userId
 			options.Follows, options.Party = below(#PLAYERS + 1), pick({ "", "", "abc" })
 			options.Fps = 20

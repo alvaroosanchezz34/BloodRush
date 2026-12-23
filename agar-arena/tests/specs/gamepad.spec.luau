@@ -14,7 +14,6 @@ local KeyCode = roblox.Enum.KeyCode
 local Vector2 = roblox.Vector2
 local canvas, checkQuiet, start, world = play.canvas, play.quiet, play.start, play.world
 
-local STILL = 1 / 60
 local DIRECTIONS = {
 	DPadUp = Vector2.new(0, -1),
 	DPadDown = Vector2.new(0, 1),
@@ -239,7 +238,6 @@ return function(test)
 		check.that(focusOf(ana).Chosen:FindFirstChild("Focus"), "nothing marks it")
 		local menu = canvas(ana).Menu
 		-- To the window of the settings, by walking.
-		local steps = 0
 		local focus = focusOf(ana)
 		focus:_goTo(menu.Settings)
 		ana:PressPad("ButtonA")
@@ -253,7 +251,6 @@ return function(test)
 			for name in DIRECTIONS do
 				ana:PressPad(name)
 				check.that(focus.Chosen:IsDescendantOf(canvas(ana).Settings), `{name} goes out of the window`)
-				steps += 1
 			end
 		end
 		ana:PressPad("ButtonB")
@@ -690,7 +687,41 @@ return function(test)
 		ana:Press(KeyCode.Return)
 		engine:Run(1)
 		check.that(world(ana).Playing, "the key to play")
-		engine:Run(STILL)
 		checkQuiet(engine)
+	end)
+
+	test("on a television everything is bigger and away from the edges, and there is no chat", function()
+		for _, size in { Vector2.new(1920, 1080), Vector2.new(3840, 2160) } do
+			local engine, _, ana, beto = start({ Data = known() }, {
+				{ Screen = size, Television = true, Gamepad = true },
+				{ Screen = size, Gamepad = true },
+			})
+			engine:Run(1)
+			local far = ana:Require("Client/Controllers/ScreenController").Size
+			check.near(far.X, 1280 / 1.2, 1, "width of the canvas")
+			check.near(far.Y, 720 / 1.2, 1, "height of the canvas")
+			check.that(beto:Require("Client/Controllers/ScreenController").Size.X > 1.19 * far.X, "it is not bigger")
+			check.equal(ana.CoreGui.Chat, false)
+			check.equal(beto.CoreGui.Chat, nil, "nothing is said about it to anybody else")
+			local function look(where: string)
+				local margin = 0.03 * size
+				for _, box in layout.of(ana.Player.PlayerGui.Hud) do
+					local isInside = box.Left >= margin.X - 1
+						and box.Top >= margin.Y - 1
+						and box.Right <= size.X - margin.X + 1
+						and box.Bottom <= size.Y - margin.Y + 1
+					check.that(isInside, `{where}: {box.Instance:GetFullName()} is too near an edge`)
+				end
+			end
+			look("menu")
+			play.join(engine, ana)
+			engine:Run(1)
+			look("playing")
+			-- With a keyboard they can write.
+			ana:SetDevice("KeyboardAndMouse")
+			engine:Run(0.1)
+			check.equal(ana.CoreGui.Chat, true)
+			checkQuiet(engine)
+		end
 	end)
 end

@@ -299,6 +299,7 @@ return function(test)
 		while not grid:FindFirstChild("Titan") do
 			local before = y
 			y = ana:Scroll(grid, y + 100)
+			engine:Run(1 / 30)
 			check.that(y > before, "Titan is not in the collection")
 		end
 		press(engine, ana, grid.Titan)

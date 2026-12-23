@@ -51,8 +51,10 @@ local PRODUCTS = {
 
 local screens = {}
 
+screens.LOCALES = { "en-us", "es-es", "pt-br" }
+
 screens.LIST = {
-	{ Name = "small phone", Size = Vector2.new(568, 320), Touch = true, Locales = { "es-es" } },
+	{ Name = "small phone", Size = Vector2.new(568, 320), Touch = true, Locales = { "es-es", "pt-br" } },
 	{ Name = "phone", Size = Vector2.new(667, 375), Touch = true, Locales = { "en-us" } },
 	{
 		Name = "phone with a notch",
@@ -62,11 +64,11 @@ screens.LIST = {
 		Locales = BOTH,
 	},
 	{ Name = "tablet", Size = Vector2.new(1024, 768), Touch = true, Locales = { "es-es" } },
-	{ Name = "small window", Size = Vector2.new(800, 600), Touch = false, Locales = { "en-us" } },
+	{ Name = "small window", Size = Vector2.new(800, 600), Touch = false, Locales = { "en-us", "pt-br" } },
 	{ Name = "laptop", Size = Vector2.new(1366, 768), Touch = false, Locales = { "es-es" } },
 	{ Name = "desktop", Size = Vector2.new(1920, 1080), Touch = false, Locales = BOTH },
 	{ Name = "ultrawide", Size = Vector2.new(3440, 1440), Touch = false, Locales = { "es-es" } },
-	{ Name = "television", Size = Vector2.new(1920, 1080), Gamepad = true, Locales = BOTH },
+	{ Name = "television", Size = Vector2.new(1920, 1080), Television = true, Gamepad = true, Locales = BOTH },
 	{ Name = "phone with a gamepad", Size = Vector2.new(740, 360), Gamepad = true, Locales = { "es-es" } },
 }
 
@@ -76,6 +78,7 @@ function screens.client(screen: any, locale: string): any
 		Screen = screen.Size,
 		Touch = screen.Touch,
 		Gamepad = screen.Gamepad,
+		Television = screen.Television,
 		Notch = screen.Notch,
 		Locale = locale,
 		Name = "WWWWWWWWWWWWWWWWWWWW", -- the longest name that Roblox allows

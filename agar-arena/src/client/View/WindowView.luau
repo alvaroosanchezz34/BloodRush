@@ -62,7 +62,7 @@ function WindowView.new(parent: Instance, name: string, width: number, height: n
 		Ui.pill(),
 		KeyView.new(Config.Input.Decline, 22, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(1, -5, 1, -5),
+			Position = UDim2.new(1, -5, 1, -11),
 			ZIndex = 3,
 		}).Frame,
 		-- A cross made of two bars.

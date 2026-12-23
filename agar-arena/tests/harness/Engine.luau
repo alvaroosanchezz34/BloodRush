@@ -479,7 +479,9 @@ local function installHooks()
 		local isStick = action.Type.Name == "Direction2D"
 		return machineOf(action)._states[action] or (if isStick then roblox.Vector2.zero else false)
 	end)
-	roblox.implementMethod("StarterGui", "SetCoreGuiEnabled", function() end)
+	roblox.implementMethod("StarterGui", "SetCoreGuiEnabled", function(service: any, kind: any, enabled: boolean)
+		machineOf(service).CoreGui[kind.Name] = enabled
+	end)
 	roblox.implementMethod("StarterGui", "SetCore", function(service: any, name: string)
 		-- The first attempts fail in Roblox too, until its own scripts have loaded.
 		local client = machineOf(service)
@@ -1135,6 +1137,7 @@ export type ClientOptions = {
 	Notch: any?, -- Vector2: pixels of the screen where interface cannot be placed
 	Touch: boolean?,
 	Gamepad: boolean?,
+	Television: boolean?,
 	Locale: string?, -- for the games
 	MenuLocale: string?, -- for the menus of Roblox; the same if nothing is said
 	UserId: number?, -- to come back as somebody who was here before
@@ -1189,6 +1192,7 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client.Mouse = screen / 2
 	client.Notch = settings.Notch or roblox.Vector2.zero
 	client.CoreCalls = 0
+	client.CoreGui = {} -- what the game has said about each part of the interface of Roblox
 	client.Prompts = {} -- products that the player has been asked to pay
 	client.Calls = 0 -- how many times the window to invite friends has been opened
 	client.Referrer = settings.Referrer
@@ -1221,6 +1225,8 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	player.LocaleId = settings.Locale or "en-us"
 	game:GetService("LocalizationService").RobloxLocaleId = settings.MenuLocale or player.LocaleId
 	client:SetDevice(if settings.Gamepad then "Gamepad" elseif settings.Touch then "Touch" else "KeyboardAndMouse")
+	local kind = if settings.Television then "Large" elseif settings.Touch then "Small" else "Medium"
+	game:GetService("GuiService").ViewportDisplaySize = roblox.Enum.DisplaySize[kind]
 
 	for _, other in self._clients do
 		self:_showPlayer(client, other.Player.Name, other.Player.UserId)

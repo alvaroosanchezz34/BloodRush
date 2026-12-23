@@ -18,7 +18,7 @@ return function(test)
 	-- What is on sale changes with the day, and what comes out of a chest is luck: here,
 	-- everything is shown once.
 	test("every name fits wherever it can be shown, in every language", function()
-		for _, locale in { "en-us", "es-es" } do
+		for _, locale in screens.LOCALES do
 			local engine, _, ana = start({}, { screens.client(screens.LIST[1], locale) })
 			play.dismiss(engine, ana)
 			local root = canvas(ana)
@@ -69,12 +69,13 @@ return function(test)
 						end
 					end
 					before, y = y, ana:Scroll(grid, y + 200)
+					engine:Run(1 / 30)
 				end
 				for _, item in Items.All do
 					check.that(item.Kind ~= kind or looked[item.Id], `{item.Id} is not in the collection`)
 				end
 			end
-			collection.Window.Frame:Destroy()
+			collection.Window.Frame.Visible = false
 
 			local reward = ana:Require("Client/View/RewardView").new(root, {
 				Opened = function() end,

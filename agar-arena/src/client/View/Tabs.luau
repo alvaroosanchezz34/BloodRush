@@ -93,7 +93,7 @@ function Tabs.new(
 	for side, keys in { Config.Input.PreviousTab, Config.Input.NextTab } do
 		KeyView.new(keys, KEY_SIZE, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(side - 1, if side == 1 then 6 else -6, 1, -3),
+			Position = UDim2.new(side - 1, if side == 1 then 6 else -6, 1, -7),
 			ZIndex = 21,
 			Parent = tabs.Buttons[if side == 1 then 1 else #names],
 		})

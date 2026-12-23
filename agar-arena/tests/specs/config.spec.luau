@@ -86,7 +86,7 @@ return function(test)
 			{ "Net.TickRate", 0 },
 			{ "Camera.FieldOfView", 180 },
 			{ "Input.Joystick.Deadzone", 1 },
-			{ "Input.Stick.Full", 0.15, "Input.Stick.Deadzone" }, -- before it begins to count
+			{ "Input.Stick.Deadzone", 0.15, "Input.Stick.Full" }, -- at full speed before it begins to count
 			{ "Input.Repeat.Seconds", 0 },
 			{ "Input.PreviousTab", Config.Input.Split }, -- the same buttons for two things
 			{ "Guide.SplitMass", 30 }, -- before it is possible to divide
@@ -313,12 +313,16 @@ return function(test)
 		}
 		for _, key in composed do
 			local config = clone(Config)
-			config.Text.es[key], config.Text.en[key] = nil, nil
-			check.equal(#ConfigValidator.validate(config), 2, `{key} missing in both languages`)
+			local languages = 0
+			for _, texts in config.Text do
+				texts[key] = nil
+				languages += 1
+			end
+			check.equal(#ConfigValidator.validate(config), languages, `{key} missing in every language`)
 		end
 	end)
 
-	test("both languages have exactly the same texts, with the same gaps to fill", function()
+	test("every language has exactly the same texts, with the same gaps to fill", function()
 		local function gaps(text: string): string
 			local names = {}
 			for name in string.gmatch(text, "{(%w+)}") do
@@ -327,12 +331,15 @@ return function(test)
 			table.sort(names)
 			return table.concat(names, ",")
 		end
-		for key, text in Config.Text.en do
-			check.that(Config.Text.es[key], `{key} is missing in Spanish`)
-			check.equal(gaps(Config.Text.es[key]), gaps(text), `gaps of {key}`)
-		end
-		for key in Config.Text.es do
-			check.that(Config.Text.en[key], `{key} is missing in English`)
+		check.that(Config.Text.en and Config.Text.es and Config.Text.pt, "a language is missing")
+		for language, texts in Config.Text do
+			for key, text in Config.Text.en do
+				check.that(texts[key], `{key} is missing in {language}`)
+				check.equal(gaps(texts[key]), gaps(text), `gaps of {key} in {language}`)
+			end
+			for key in texts do
+				check.that(Config.Text.en[key], `{key} is missing in English`)
+			end
 		end
 	end)
 end

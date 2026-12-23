@@ -24,7 +24,7 @@ return function(test)
 	-- What the card says now, or nothing.
 	local function card(client: any): string?
 		local guide = canvas(client).Guide
-		return if guide.Visible then guide.Text.Text else nil
+		return if guide.Visible then (string.gsub(guide.Text.Text, "\n", " ")) else nil
 	end
 
 	local function isDone(client: any): boolean
