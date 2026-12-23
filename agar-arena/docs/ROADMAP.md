@@ -1,6 +1,6 @@
 # Roadmap
 
-**Where it is now:** version 2.0.0. The first version, phases 1 to 7, was tried by the owner, who liked it and on 2026-12-22 asked for more: modes, skins, chests and a gachapon, a shop with offers of the day, the week and the month, a battle pass, and whatever else was worth adding. That is version 2, which is complete, passes every automatic check and is waiting for the owner to try it in Studio.
+**Where it is now:** version 2.1.0, the one to publish. The first version, phases 1 to 7, was the game itself. On 2026-12-22 the owner asked for more: modes, skins, chests and a gachapon, a shop with offers of the day, the week and the month, a battle pass, and whatever else was worth adding. That was version 2.0. Then came the next step, to leave the game ready for its first release: groups, a weekly cup and everything that was missing for it. That is version 2.1, which is complete, passes every automatic check and is waiting for the owner to try it in Studio and publish it.
 
 In the tables, *Automatic* means that a spec checks it, with the real scripts on an emulated Roblox. *Studio* is what only a person can tell; [TESTING.md](TESTING.md) has the steps.
 
@@ -70,7 +70,7 @@ Project structure, tools, central configuration, circular arena, top-down camera
 | Everything is saved, also when the server closes, when somebody comes back at once and when Roblox fails for a while | Yes, emulated data stores | Published game |
 | Nobody can choose a skin that they have not unlocked | Yes | |
 | Settings: music, effects, names, mass numbers and quality | Yes | |
-| All the texts in English and Spanish, and they fit on every screen | Yes | Look |
+| All the texts in every language, and they fit on every screen | Yes | Look |
 
 ## Phase 7: launch
 
@@ -100,7 +100,7 @@ Project structure, tools, central configuration, circular arena, top-down camera
 
 | Criterion | Automatic | Studio |
 |---|---|---|
-| 173, all different, in five rarities, and all of them can be obtained | Yes | Look |
+| All different, 178 in five rarities, and all of them can be obtained | Yes | Look |
 | None hides a cell or gives any advantage | Geometry | Look |
 | The collection shows them all, says how to get each one and moves smoothly on a phone | Yes, except how smooth it is | Old phone |
 
@@ -116,16 +116,43 @@ Project structure, tools, central configuration, circular arena, top-down camera
 | There is something new from the first day, and still after two months | Measured, three months simulated | Pace |
 | A purchase with Robux is never lost nor granted twice | Yes, emulated | A real one, in the published game |
 
+## Version 2.1: ready for the first release
+
+**With others**
+
+| Criterion | Automatic | Studio |
+|---|---|---|
+| Friends make a group in two touches, or are already in one when they come from the same party of Roblox | Yes | With a real friend |
+| A group goes to the same arena and to the same team, and its members see each other on the map | Yes | Easy to find each other? |
+| Nobody can be bothered with invitations, nor use a group to win points | Yes | |
+| A cup every week among all the servers, with prizes for the first hundred and something for everybody | Yes, emulated data stores | Published game |
+| A prize is never lost nor given twice, also when a data store fails or somebody comes back weeks later | Yes | |
+
+**First minutes and devices**
+
+| Criterion | Automatic | Studio |
+|---|---|---|
+| Whoever comes for the first time is playing in seconds, and each thing is explained when it is useful | Yes | Somebody who has never seen the game |
+| Everything can be done with a gamepad, also every window | Yes, emulated | A real gamepad |
+| On a television everything is bigger and away from the edges | Yes, emulated | A real one |
+| The lists show what they should on any screen | Yes, with both ways in which Roblox could measure | The collection, on a small window |
+| English, Spanish and Portuguese, and all of it fits on every screen | Yes | Look |
+
+**To publish it**
+
+| Criterion | Automatic | Studio |
+|---|---|---|
+| The charts of Roblox say where new players stop, where sparks go and how each mode is played | Yes, emulated | Published game |
+| What is saved of a player can be deleted by Roblox | | Seven templates, in [LAUNCH.md](LAUNCH.md) |
+| A server that is open for hours does not grow nor slow down | Six hours and hundreds of visits, emulated | |
+
 ## Ideas for later
 
 None of them is needed to launch. They are here so that they are not forgotten.
 
-- Parties: friends who go together to the same team and the same arena.
 - A mode with two giants that everybody else has to wear down together.
-- Rankings of the week and of the season, with a cosmetic for the first ones.
 - Clubs with their own colours, and a goal of the week for all their members.
 - Emotes: a drawing that shows over the cell for a moment.
 - Watching a friend who is playing, or the end of a round after falling.
 - Events of a few days with their own arena (a night with fog, crystals everywhere).
 - Exchanging repeated cosmetics between players: it needs a lot of care with cheating, and the rules of Roblox about it.
-- Controls for a gamepad, to be on consoles.

@@ -18,9 +18,9 @@ And to divide them among several processes, which is what `check.sh` does, the f
 lune run tests/run.luau part=1/4
 ```
 
-The specs build the place with Rojo and run its real scripts on an emulated Roblox: one server and up to 30 clients in the same process, joined by a network with delay, jitter and loss, with data stores that can fail. They cover the rules, the modes and their rounds, the packets, cheating attempts, prediction, wild cells, the economy, purchases that fail half way, what is saved, what each screen says, where each shape is drawn and which sound is played. They have also been run once with a copy of the stand-in that delivers events late, as `Workspace.SignalBehavior = Deferred` does, and all of them passed: the game does not depend on that setting.
+The specs build the place with Rojo and run its real scripts on an emulated Roblox: one server and up to 30 clients in the same process, joined by a network with delay, jitter and loss, with data stores that can fail. They cover the rules, the modes and their rounds, groups, the weekly cup, the packets, cheating attempts, prediction, wild cells, the economy, purchases that fail half way, what is saved, what each screen says in each language, every window with a mouse, with a finger and with a gamepad, where each shape is drawn and which sound is played. They have also been run once with a copy of the stand-in that delivers events late, as `Workspace.SignalBehavior = Deferred` does, and all of them passed: the game does not depend on that setting.
 
-They were tested too: 284 faults were introduced in the game, one at a time, to see whether some spec noticed. Those that nobody noticed led to new specs. And they do not depend on luck: what is random comes from a seed, so that what fails can be repeated, and they have passed with other seeds too.
+They were tested too: more than four hundred faults were introduced in the game, one at a time, to see whether some spec noticed. Those that nobody noticed led to new specs. And they do not depend on luck: what is random comes from a seed, so that what fails can be repeated, and they have passed with other seeds too.
 
 `chaos.spec` is different: its players touch anything at any moment, while others come and go, a month ends and purchases and data stores fail. Every few seconds each client has to have what the server knows, and in the end everybody has to be able to play again. To look for more, change its seeds.
 
@@ -45,13 +45,16 @@ These keys only exist in Studio, so that nobody has to play for an hour to see s
 | X | 500 of experience |
 | G | 5000 sparks and 10 tickets |
 | P | A tier of the pass |
+| C | What the first one of the weekly cup wins |
 | N | The next part of the round |
 
 ### 1. Start
 1. Choose the *Test* mode and press Play (F5). The Workspace was empty while editing; now the arena appears behind the menu, with wild cells fighting in it.
-2. The output shows `[AGAR ARENA][Server][Main] 15/15 modules running` and `[AGAR ARENA][Client][Main] 26/26 modules running`, without red or orange lines from AGAR ARENA. If the place is not published, one line says that nothing will be saved: it is normal, and it also means that every time you press Play you are somebody new.
+2. The output shows `[AGAR ARENA][Server][Main] 18/18 modules running` and `[AGAR ARENA][Client][Main] 31/31 modules running`, without red or orange lines from AGAR ARENA. If the place is not published, one line says that nothing will be saved: it is normal, and it also means that every time you press Play you are somebody new.
 3. The first thing is a present: sparks and a chest. Press CONTINUE.
 4. Press PLAY. The menu fades out, your cell appears and the camera comes closer. A ring surrounds it for four seconds: you are protected.
+5. A card at the bottom explains the game while you play, one thing at a time: moving, absorbing, dividing and throwing when you are big enough (press L), crystals and whirlpools when there is one nearby. What you do before being told is not explained. After three lives there is only a reminder of the keys.
+6. In a published place, whoever comes for the first time does not see the menu: they go straight to play, and the present waits until that life ends. To see it again in Studio, delete your own key of `Progress1`, scope `Studio`, in **Configurations > Data stores manager** of the Creator Dashboard.
 
 ### 2. Moving and eating
 1. The cell goes to the cursor, slows down close to it and stops on it. The nucleus leans towards where it is going.
@@ -107,9 +110,11 @@ These keys only exist in Studio, so that nobody has to play for an hour to see s
 2. Put on a hat, a trail and a burst, and play: the hat is on your biggest cell, the trail appears when you move and the burst when you absorb somebody.
 3. Go from the top to the bottom quickly: it should not stop for a moment.
 
-### 12. The rest of the menu
-1. Try each setting: music and effects, names, mass numbers, quality. The records say that they are not available if the place is not published.
-2. Try the other language: *Test > Player Emulator*, turn on *Enable Test Profile* and choose a *Locale*. Every text has to fit.
+### 12. The weekly cup and the rest of the menu
+1. Open WEEKLY CUP after some lives: your points are the sum of your ten best ones of the week. The list and the records say that they are not available if the place is not published.
+2. In PRIZES, see what each place wins. Press C in the menu: you receive what the first one does, and its skin is in your collection. The chests of 1000, 2500 and 5000 points arrive by themselves when you get there.
+3. Try each setting: music and effects, names, mass numbers, quality, who can invite you.
+4. Try the other languages: *Test > Player Emulator*, turn on *Enable Test Profile* and choose a *Locale*, Spanish or Portuguese. Every text has to fit.
 
 ### 13. Sound
 Eating, dividing, throwing, joining, absorbing, being absorbed, breaking a crystal, winning the crown, going up a level and being close to a whirlpool; the start of a round, the border when it begins to close and winning one; opening a chest and seeing the prize. Each one has its sound. Nothing should be tiring after five minutes. The original sounds and the music are heard once they are uploaded ([LAUNCH.md](LAUNCH.md)); until then you can listen to the files in `assets/sounds`.
@@ -119,7 +124,9 @@ Eating, dividing, throwing, joining, absorbing, being absorbed, breaking a cryst
 2. Each one sees the other move smoothly, divide and throw. Both see the same food and the same crystals.
 3. Absorb one with the other: the one who has lost sees the summary, and behind it follows the winner.
 4. Take one of them to another arena: they stop seeing each other, and the cards of the menu say how many players there are in each one.
-5. Close one window: its cells disappear in the other.
+5. In PLAY WITH FRIENDS invite the other one. The invitation appears at the top, also in the middle of a match, and is answered with its buttons; Y is to accept. Now both are in the same group: they go to the same arena and, in TEAMS, to the same team; each one sees the other on the map, even far away.
+6. The *Party Simulator*, in the *Test* tab of Studio, puts both of them in the same party of Roblox: they begin already in a group.
+7. Close one window: its cells disappear in the other.
 
 ### 15. Touch
 1. Once, turn on *New Device Simulator* in *File > Beta Features* and restart Studio. Then enable *Device Simulator* in the *Test* menu and choose a phone in landscape.
@@ -128,12 +135,20 @@ Eating, dividing, throwing, joining, absorbing, being absorbed, breaking a cryst
 4. Open every window of the menu. All of it can be read, and the lists move with the finger.
 5. If you can, try it on a real phone too: publish the place as a private game.
 
-### 16. Bad network and slow devices
+### 16. Gamepad and television
+1. In the *Device Simulator* choose a console, and press *Virtual controller* if the gamepad does not appear. A real one that is connected to the computer works too.
+2. The interface is bigger and stays away from the edges of the screen, and the buttons show the picture of the key that they need.
+3. The left stick or the cross go from one button to another, A presses it, B goes back, L1 and R1 change the part of a window and the right stick moves a list. Go to the end of the collection: what is chosen has to be always in view.
+4. Play: the left stick moves the cell, faster the more it is pushed, and the cross does too; A or R2 divide, and X or L2 throw mass for as long as they are pressed.
+5. Open the menu of Roblox in the middle of a match: the cell stops, and it does not go on by itself when the menu closes.
+6. Move the mouse and then the stick again: the keys that are shown change with what you use.
+
+### 17. Bad network and slow devices
 1. In the toolbar of the *Device Simulator* open *Network* and set 100 ms of latency and 30 ms of jitter. Your cells must still answer at once, and nobody should jump.
 2. Press F3. While you move, `corrections` and `restarts` stay almost still. `quality` goes down by itself if the frame rate stays below 42.
 3. Lower the graphics quality of Roblox to the minimum and grow to the maximum with L: the arena and the food are drawn up to the edges of the screen.
 
-### 17. Saving, in a published place
+### 18. Saving, in a published place
 Follow *Saving* in [LAUNCH.md](LAUNCH.md). Play, open a chest, choose a skin, stop, play again: the level, the sparks, what came out of the chest, the skin and the settings are still there, and there is no second present. In the published game you are somebody new again: what is done in Studio is kept apart.
 
 If you create a product, buy it once yourself in the published game and check that what you have bought is still there when you come back.
@@ -149,6 +164,7 @@ The automatic checks cannot see any of this:
 - Hats do not shake, and in the middle of a fight it is still clear who is bigger.
 - Nothing flickers where cells, crystals, trails and lines overlap, at any zoom.
 - The windows and the summary are well placed on a wide monitor, a phone with a notch and a tablet.
+- Every list shows what it should, on a small window and on a big one: the collection has no empty rows, the pass opens at the tier where you are and the cup at your place. The lists measure themselves for this ([why](DECISIONS.md)), and it is the first thing to look at in a real screen.
 - When a list moves, the pictures are cut at its edge. If the shapes that are turned come out of it, look at `ClipsDescendantsSupportsRotation` in *StarterGui*: it has to be *Default* or *Enabled*.
 
 ## Polishing
@@ -171,6 +187,9 @@ What to change when something does not feel right. All of it is in `src/shared/C
 | Levels go by too slowly | `Contest.Experience` and `Contest.Levels` |
 | Chests come too often, or too seldom | `Economy.SparksPerExperience` and the prices of `Shop` |
 | The pass is too long | `Pass.Points` |
+| The cards of the first lives come too early, or insist too much | `Guide` |
+| The cup is too long, or its prizes too big | `Cup.Lives`, `Cup.Goals` and `Cup.Prizes` |
+| The stick is too sensitive, or too slow | `Input.Stick` |
 | A sound is loud or tiring | Its `Volume` and its `Gap` in `Sounds` |
 | A colour does not convince you | `Theme`, or `Paints` |
 

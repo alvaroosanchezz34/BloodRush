@@ -22,6 +22,7 @@ local InputController = require(script.Parent.InputController)
 local Fader = require(script.Parent.Parent.View.Fader)
 local Scroll = require(script.Parent.Parent.View.Scroll)
 local create = require(script.Parent.Parent.View.create)
+local language = require(script.Parent.Parent.View.language)
 
 local DESIGN_SIZE = Vector2.new(1280, 720)
 local MIN_SCALE = 0.8
@@ -121,6 +122,7 @@ function ScreenController.Init(_self: any)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ResetOnSpawn = false,
 		DisplayOrder = 2,
+		AutoLocalize = language.IsEnglish, -- otherwise it is already translated
 		Parent = playerGui,
 	}, { canvas })
 	local function measure() -- on the next frame

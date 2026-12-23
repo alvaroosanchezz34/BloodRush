@@ -286,7 +286,7 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 			tile.Name.Text = say(if KINDS[kind] == "Paint" then "Automatic" else "None")
 		end
 		local isSelected = id == selected
-		tile.Outline.Color = if isSelected then COLORS.Text else color
+		tile.Outline.Color = if isSelected then COLORS.AccentStart else color
 		tile.Outline.Thickness = if isSelected then 3 else 1.5
 		tile.Outline.Transparency = if isSelected then 0 else 0.45
 		tile.Shade.Visible = item ~= nil and not Items.isOwned(item, current.Profile)

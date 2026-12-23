@@ -26,7 +26,7 @@ Each entry says what was decided, why, and what it costs.
 
 **11. Tests run the real scripts.** `tests/harness/Engine.luau` emulates the part of Roblox that the game uses: instances, remotes with delay, jitter and loss, data stores, frames and input. The specs start a server and several clients in one process. It must be extended when the game uses a new part of the API, and it does not replace a test in Studio.
 
-**12. Development keys go through the server.** L, K, R, X, G, P and N ask the server to change the mass, appear again, give experience, sparks or a tier of the pass, or go on to the next part of the round, so what is seen is the real path. The remote is destroyed when the game does not run in Studio.
+**12. Development keys go through the server.** L, K, R, X, G, P, C and N ask the server to change the mass, appear again, give experience, sparks, a tier of the pass or the first prize of the cup, or go on to the next part of the round, so what is seen is the real path. The remote is destroyed when the game does not run in Studio.
 
 ## Food
 
@@ -72,13 +72,13 @@ Each entry says what was decided, why, and what it costs.
 
 **30. Three levels of quality, chosen by measuring.** The device says little about what it can do, so the game measures its frame rate and lowers or raises the detail. Each failed attempt to go up makes the next one wait twice as long, so it does not go up and down forever. No level hides anything that others can see.
 
-**31. Texts in the code.** `Config/Text` has every text in English and Spanish, and a check finds the ones that are missing. The tables of Roblox can translate too, but they live outside the repository and can not be checked. A language is one more table.
+**31. Texts in the code.** `Config/Text` has every text in English, Spanish and Portuguese, with a file for each language; the names of the cosmetics are in `Config/Names`, side by side. The specs find the ones that are missing and the ones that do not fit on some screen. The tables of Roblox can translate too, but they live outside the repository and can not be checked; they can still be used for the rest of the languages ([how](LAUNCH.md)).
 
 **32. Sounds made by a program.** `scripts/make-sounds.py` synthesizes them, so they are original and can be changed. They have to be uploaded to an account before Roblox can play them; until then each one has a substitute among the sounds that come with Roblox, and the game is never silent.
 
 **33. Landscape only.** A phone held upright would show half of the arena to the sides, or everything half as big. Both are a disadvantage against the others.
 
-**34. No gamepad.** The game needs to point at a place at any distance, and the sticks do not do it well. If the game has to be on consoles one day, `InputController` is the only place that has to learn it.
+**34. With a gamepad the stick says how fast, not how far.** Until 2.1 there was no gamepad, because a mouse points at a place at any distance and a stick does not. The joystick of the phones had already solved it: the target is put ahead of the cells, at the distance at which they go as fast as the stick says, and a little farther when they are apart. What is lost is joining the pieces around a point, which a mouse does better. Buttons and sticks are read with the [Input Action System](https://create.roblox.com/docs/input/input-action-system), because Roblox plans to retire [the older way](https://create.roblox.com/docs/reference/engine/classes/ContextActionService).
 
 ## Modes
 
@@ -88,11 +88,11 @@ Each entry says what was decided, why, and what it costs.
 
 **37. Going to another arena ends the life, and it counts.** Taking the mass along would be an advantage and a way to escape. Losing it with nothing in exchange would make people afraid of trying the other modes.
 
-**38. Only the endless arena counts for the records.** In the others the mass depends on how long the round is and how fast the cells go. Records of different things cannot be compared.
+**38. Only the endless arena counts for the records.** In the others the mass depends on how long the round is and how fast the cells go. Records of different things cannot be compared. The weekly cup does count all the modes, because it measures experience and not mass (59).
 
 **39. The rounds wait for the players and not the other way round.** In the mode of the last cell, the arena is as new until somebody wants to play, and ten seconds later it begins with whoever is there and the wild cells that are missing. When no players are left it ends at once. Whoever falls knows their place and their prize in that moment and can go to another mode. In Teams one can get in at any time, and is paid for the time that they have played.
 
-**40. Teams are given, not chosen.** Each player goes where there are fewer players, and each wild cell where there are fewer cells. If they could be chosen, everybody would go with the ones who are winning. The price is that two friends can end up in different teams.
+**40. Teams are given, not chosen.** Each player goes where there are fewer players, and each wild cell where there are fewer cells. If they could be chosen, everybody would go with the ones who are winning. Friends who want the same team make a group, which goes together (57). Whoever leaves the arena in the middle of a round and comes back returns to their team, so leaving is not a way of choosing either.
 
 **41. The colour of the team replaces the paint.** Knowing who can absorb you matters more than the colour that somebody has chosen. The pattern of the skin and the hat stay.
 
@@ -112,7 +112,7 @@ Each entry says what was decided, why, and what it costs.
 
 **48. A purchase is granted once, and only when it is saved.** `PurchaseService` waits for the progress of the player to be read, adds what they have bought together with the number of the receipt, saves it, and only then tells Roblox that it is finished. If something fails, Roblox asks again on the next visit; if it asks twice, the number is already there. The player sees what they have bought at once in any case.
 
-**49. Prices come from playing three months.** Three kinds of player were simulated for 90 days: one who plays 20 minutes four days a week, another one 35 minutes six days, and another one 75 minutes every day. With the final prices, they have from 13 to 43 cosmetics after a week, from 52 to 76 after a month and from 77 to 88 after three, and all of them can finish the free track of the pass each month. If something in `Config/Economy`, `Config/Shop` or `Config/Pass` changes much, it is worth simulating it again.
+**49. Prices come from playing three months.** Three kinds of player were simulated for 90 days: one who plays 20 minutes four days a week, another one 35 minutes six days, and another one 75 minutes every day. With the final prices and the prizes of the weekly cup, they have from 13 to 45 cosmetics after a week, from 53 to 71 after a month and from 78 to 86 after three, and all of them can finish the free track of the pass each month. If something in `Config/Economy`, `Config/Shop` or `Config/Pass` changes much, it is worth simulating it again.
 
 **50. An old server keeps what it does not know.** During an update there are servers of both versions. `Profile` saves again the fields that it does not recognise and never lowers the version of the data, so a visit to an old server does not erase what the new one has given.
 
@@ -120,10 +120,42 @@ Each entry says what was decided, why, and what it costs.
 
 **52. Prizes wait.** What arrives while somebody plays is shown in the menu, when the life ends. Nothing covers the game.
 
-**53. The collection only draws what is in view.** Each picture is made of dozens of frames, and there are 173. `CollectionWindow` has the rows that fit in the window and uses them again while it moves.
+**53. The collection only draws what is in view.** Each picture is made of dozens of frames, and there are 178. `CollectionWindow` has the rows that fit in the window and uses them again while it moves.
 
 **54. Codes are only in the server.** Everything in `ReplicatedStorage` can be read by a modified client. For the same reason there is no list of codes anywhere in the interface.
 
 **55. Studio has its own data.** Once a place is published, Studio can use its real data stores, and there are keys there that give mass, sparks and tiers of the pass. A test would leave them in the profile of whoever is developing, and a cell made with a key would be the first of the world records. So `Stores.Scope` opens the stores of Studio in a scope of their own. The published game keeps the scope that a store has by default, which is where the first version saved.
 
 **56. The lists cut turned shapes because Roblox does it now.** The pictures of the cosmetics are made of frames, many of them turned, and for years Roblox drew turned frames outside of the window that should cut them. It cuts them since 24 September 2026, with `ClipsDescendantsSupportsRotation` in *StarterGui*, which is on by default ([announcement](https://devforum.roblox.com/t/opt-out-phase-introducing-clipping-support-for-rotated-elements-path2d/4737864)). The usual remedy, a `CanvasGroup` for each list, needs memory for a picture of the whole list and is less sharp.
+
+## With friends and against everybody
+
+**57. Groups without a leader.** Anybody in a group can invite and everybody can leave; there is nobody to ask for permission and nobody who can throw somebody out. A group ends when only one player is left. It takes in the party of Roblox by itself: whoever has already said there that they want to play together must not have to say it again. It is not saved, because tomorrow it can be another one.
+
+**58. A group helps to find each other, not to win.** Outside of Teams its members can absorb each other, as anybody can, and the window says it. If they could not, six friends would be a team in an arena where nobody else has one. They can feed each other, as strangers can, and it costs what it always costs: part of the mass that is thrown is lost. In *Last cell* the map does not even show where the others are, because there knowing it decides too much.
+
+**59. The cup counts the ten best lives of the week.** If all of them counted, it would be for whoever has more time; with only the best one, for whoever is lucky once. From 800 points on a life is worth less and less, so that one of an hour is not worth more than all the others. Simulated with three kinds of player, the one who plays six and a half times more ends a usual week with 1.8 times the points. In the modes with rounds a life is worth one and a half, since it cannot last more than the round.
+
+**60. There is something for everybody in the cup.** With only prizes for the first hundred, it would mean nothing to almost anybody. So there are also three chests for points: in the same simulation, whoever plays a little gets the first two in most weeks, and the third one is for whoever plays almost every day. The prizes of the list are sparks and chests, which everybody can obtain in other ways, and five cosmetics that only say *I was there*.
+
+**61. The list of the week is only a copy.** The points are in the profile of each player, and any server can write them again in the list. So a data store that fails, or a server that closes suddenly, delays a mark but does not lose it. The five lists take turns, because an ordered store cannot be emptied at once, and the number of the week goes in front of each mark.
+
+**62. Absorbing a friend again and again is not a merit.** From the fourth time in the same life, the same player gives no experience, and somebody of the own group never does. Without this limit two friends in an empty server could give points to each other all afternoon. For the same reason, what happens in a private server does not count for the cup.
+
+## The first minutes, and every device
+
+**63. The first time, straight to play.** Whoever has never been here does not find a menu with a shop, chests and a pass: they are a cell, with a card that says how to move. The menu and the first present come after that life. Whoever arrives after a friend waits a moment, to appear where the friend is.
+
+**64. Each thing is explained when it is useful.** A page of instructions is not read, and what is read is forgotten before it can be used. `GuideController` waits until there is something to divide, or a crystal nearby, and says only that. What a player does before being told is not explained to them any more. It never stops the game, and its card is far from the cells and from the buttons.
+
+**65. A navigation of our own for the gamepad.** Roblox has one, but it could not be tried here, because it needs Studio or a console, and with lists that move it had to work at the first attempt. Ours only looks at where the buttons are, so the specs can go through every window with it. The price is that it has to be maintained.
+
+**66. The lists measure themselves.** The documentation does not say whether `CanvasPosition` is counted in the pixels of the interface or in those of the screen, which are not the same inside of a `UIScale`; [what has been measured](https://devforum.roblox.com/t/1670886) points to the screen. The collection only draws the rows in view, so with the wrong unit it would draw others. Now `Scroll` measures where the content is with an invisible frame, and works in both cases.
+
+**67. Metrics that only listen.** `MetricsService` is the last one to start, nobody calls it and it cannot stop anything. It tells Roblox three things that its charts cannot know: where new players stop, where sparks come from and go, and how each mode is played.
+
+**68. What is saved of a player can be deleted by Roblox.** Somebody can ask Roblox to delete everything that is known about them, also in the data stores of each game. Every store has the identifier of the player in its key, and nothing about somebody is saved in the data of another one, so the [templates](https://create.roblox.com/docs/cloud-services/data-stores/right-to-be-forgotten) of the Creator Dashboard are enough, without any code that could fail. The names in the lists are asked to Roblox each time and never saved.
+
+**69. A television is another screen, not only a bigger one.** It is seen from three metres away and may not show its edges, so everything is a fifth bigger and stays away from them ([recommendations](https://create.roblox.com/docs/production/publishing/console-guidelines)). What decides it is the size of the display that Roblox tells, not the gamepad: a computer with a gamepad is still seen from close.
+
+**70. Roblox may translate only what is in English.** It can translate what a game shows, also for players who have asked for it in their settings, and it takes for granted that all of it is in the language of the game. What the game says in Spanish or in Portuguese is already translated, and the name of a player is not a word: somebody called *Rose* would have another name in each country. So both have `AutoLocalize` off, and the languages that the game does not have are left to Roblox.

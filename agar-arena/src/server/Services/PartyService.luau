@@ -308,7 +308,7 @@ function PartyService.Init(_self: any)
 			followParty(session)
 		end)
 		followParty(session)
-		if partyOf(session) == nil and isExpected(session) then
+		if isExpected(session) then
 			PlayerService:Tell(session, "Expected")
 		end
 	end)

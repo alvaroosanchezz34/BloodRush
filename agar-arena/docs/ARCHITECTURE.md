@@ -2,11 +2,11 @@
 
 ## The idea in one paragraph
 
-The server keeps an arena for each mode as plain numbers, and advances the ones where there is somebody 30 times per second. Clients tell it where they point and which buttons they press, nothing else. Fifteen times per second it answers each one with a compact binary snapshot of the cells that fit on their screen. The food and the crystals of their arena are sent when they arrive in it, and after that only what changes. Each client draws everything by itself: its own cells are predicted so that they answer at once, and the others are interpolated between snapshots. What is not the game itself (sparks, chests, offers, missions, the pass) works by asking: the client says what it wants and the server decides.
+The server keeps an arena for each mode as plain numbers, and advances the ones where there is somebody 30 times per second. Clients tell it where they point and which buttons they press, nothing else. Fifteen times per second it answers each one with a compact binary snapshot of the cells that fit on their screen. The food and the crystals of their arena are sent when they arrive in it, and after that only what changes. Each client draws everything by itself: its own cells are predicted so that they answer at once, and the others are interpolated between snapshots. What is not the game itself (sparks, chests, offers, missions, the pass, groups) works by asking: the client says what it wants and the server decides.
 
 ```
  CLIENT                                                SERVER
- InputController   mouse, keys, joystick -> intent
+ InputController   mouse, keys, joystick, gamepad -> intent
        |
  PredictedBody     simulates its own cells             InputBuffer        one intent per tick
        |  PlayerInput (up to 30/s, unreliable) ------>      |      WildBrain  the same, for wild cells
@@ -26,23 +26,23 @@ The server keeps an arena for each mode as plain numbers, and advances the ones 
 ## Modules
 
 **Shared** (`src/shared`)
-- `Config`: every tuning value, frozen. `ConfigValidator` checks ranges and relations when the server starts.
+- `Config`: every tuning value, frozen, and the texts, with a file for each language. `ConfigValidator` checks ranges and relations when the server starts.
 - `Simulation/Body`: one tick of all the cells of a player: throw, divide, move, push each other, join. The only place where cells move.
 - `Simulation/Ground`: the arena of a mode, its rules and where its border is on every tick. The same one on both sides.
 - `Simulation/CellMath` (size, speed, who can absorb whom), `Sight` (what fits on a screen), `Whirlpools` and `Crystals` (dangers), `FoodField` and `Pellets` (food), `CellId`, `Intent`.
 - `Net`: the binary packets, one codec each.
 - `Progress/Levels` (what a life is worth), `Progress/Items` (every cosmetic, and whose it is), `Progress/Choices` (what a player can choose, and what the client knows about its own player).
-- `Economy`: what both sides calculate from the date and the configuration. `Calendar`, `Dice` (random numbers that depend on a seed), `Offers`, `Missions`, `Pass`, `Loot` (odds, and what comes out).
+- `Economy`: what both sides calculate from the date and the configuration. `Calendar`, `Dice` (random numbers that depend on a seed), `Offers`, `Missions`, `Pass`, `Loot` (odds, and what comes out), `Cup` (what each life is worth in the weekly cup, and what each place wins).
 - `Util`: `Loader`, `Log`, `Signal`, `RateLimiter`, `Freeze`.
 
 **Server** (`src/server`)
 - `World`: logic without Roblox instances. `ArenaWorld` (state and rules), `InputBuffer`, `SpawnPlanner`, `WildBrain`.
-- `Progress`: `Profile` (what is saved of a player, as data), `Economy` (the rules of what is won, spent and bought), `Codes` and `Stores` (requests to the data stores, with retries, and kept apart in Studio).
-- `Services`, by priority: `Roster` (who exists, in which arena and team), `Player` (sessions, changes of arena), `Progress` (load, choose, save), `Simulation` (arenas and clock), `Spawn`, `Round`, `Life` (deaths and merit), `Event`, `Economy` (requests), `Purchase` (Robux), `Friend`, `Contest` (ranking and crown), `Wild`, `Records`, `Dev` (Studio only).
+- `Progress`: `Profile` (what is saved of a player, as data), `Economy` (the rules of what is won, spent and bought), `Codes`, `Names` (of the players in a list who are not here) and `Stores` (requests to the data stores, with retries, and kept apart in Studio).
+- `Services`, by priority: `Roster` (who exists, in which arena, team and group), `Player` (sessions, changes of arena), `Progress` (load, choose, save), `Simulation` (arenas and clock), `Spawn`, `Round`, `Life` (deaths and merit), `Event`, `Economy` (requests), `Purchase` (Robux), `Friend`, `Party` (groups), `Contest` (ranking and crown), `Wild`, `Records`, `Cup` (the weekly cup), `Dev` (Studio only), `Metrics` (the charts of Roblox).
 
 **Client** (`src/client`)
 - `Netcode`: `TickClock`, `Predictor`, `PredictedBody` (own cells), `SnapshotClock`, `CellTrack` (the others).
-- `Controllers`: one per topic. `View`: everything that creates instances. `Input`: the logic of the joystick.
+- `Controllers`: one per topic. `View`: everything that creates instances. `Input`: the logic of the sticks.
 
 The only scripts are `Main.server.luau` and `Main.client.luau`. They call the Loader, which runs `Init` on every module by priority, then `Start`, and on the client one `Update` per frame, also by priority. A module that fails is reported and does not stop the others.
 
@@ -61,6 +61,8 @@ The only scripts are `Main.server.luau` and `Main.client.luau`. They call the Lo
 | Experience | normal | normal | normal | x 1.5 |
 | Rounds | no | 360 s, 3 teams | up to 200 s, the last one wins | no |
 | Counts for the records | yes | no | no | no |
+| Points for the weekly cup | normal | x 1.5 | x 1.5 | normal |
+| A group sees its members on the map | yes | yes | no | yes |
 
 All of it is in `Config/Modes`. `Ground` is what the rest of the code reads; nothing asks which mode it is.
 
@@ -77,6 +79,16 @@ All of it is in `Config/Modes`. `Ground` is what the rest of the code reads; not
 | Over | The result, for a few seconds. Teams goes on to another round and Last cell goes back to waiting |
 
 Whoever falls in Last cell is told their place and their prize in that moment (`Judge`). In Teams the prize depends on the time played: from half of the round on, the whole of it.
+
+## Groups
+
+What the interface calls a group is a `Party` in the code: up to six players of the same server, without a leader. `PartyService` is the only one that puts somebody in a group or takes them out, and there are three doors:
+
+- **An invitation**, which lasts 30 seconds. Who can invite is a setting: everybody, friends or nobody. Whoever says no does not receive another one from the same player for three minutes, and who asks always receives the same answer, whatever the reason was.
+- **The party of Roblox**: those who arrive in the same one (`Player.PartyId`) are together from the start. To leave the group is to say no to that party until it changes.
+- **Coming after a friend**, with an invitation of Roblox or with the button to join them. Until it is known whether they are friends, the client has been told `Expected`, so that a first match waits a moment for the group.
+
+What being in a group changes is read by others from `Contender.Party`: `RosterService` puts its members in the same team, unless that decides a round in which one of them has already played (from the next one, then); `ContestService` sends their places with the ranking, for the map; `SimulationService` lets whoever has no cells watch the others; and `FriendService` counts them as friends for the experience. Whoever gets into a group goes to the arena where it is. Outside of Teams its members can absorb each other, and the window says so.
 
 ## Simulation
 
@@ -118,9 +130,10 @@ There are always 1250 pellets in an arena, or the share that its mode says: 72 %
 | `PlayerInput` | to server | no | Tick and the last 4 intents: a place and the actions |
 | `SaveChoice` | to server | yes | A cosmetic or a setting; the server checks that it is theirs |
 | `Trade` | to server | yes | Open a chest, turn the gachapon, buy, claim the pass or the gift, write a code |
+| `Party` | to server | yes | Invite somebody, accept, decline, leave the group |
 | `DevCommand` | to server | yes | Studio shortcuts; destroyed in live servers |
 | `Snapshot` | to client | no | Tick, own cells with full precision, the others on screen in 8 bytes each |
-| `WorldEvent` | to client | yes | Everything else. Of the arena: `Enter`, `Contender`, `Gone`, `Arena`, `Events`, `Ranking`, `KingFell`, `Round`. Of the player: `Waiting`, `LifeOver`, `Profile`, `Reward`, `Refused`. Of the server: `Crowds`, `Records` |
+| `WorldEvent` | to client | yes | Everything else. Of the arena: `Enter`, `Contender`, `Gone`, `Arena`, `Events`, `Ranking`, `KingFell`, `Round`. Of the player: `Waiting`, `LifeOver`, `Profile`, `Reward`, `Refused`, `Friend`, `Party`, `Expected`, `Invitation`, `PartyAnswer`. Of the server: `Crowds`, `Records`, `Cup` |
 
 **Measured traffic**, for each player, with 30 of them in the same arena, 20 ms of jitter and 1 % of lost packets. It does not include what Roblox adds to each packet:
 
@@ -154,13 +167,26 @@ The first message with the arena takes 6 KB. A snapshot that does not fit in 900
 - **Odds.** `Loot` chooses the rarity and then something of it that the player does not have, while there is something left. The gachapon counts the turns without anything epic and without anything legendary (`Luck`), and half of what comes out belongs to the collection of the week.
 - **Robux.** `PurchaseService` is the only one that listens to Roblox. The products are in `Config/Shop` and `Config/Pass`; with a 0, what they sell is not shown.
 
+## The weekly cup
+
+Every life gives points: its experience, without what friends and weekends add, and less and less from 800 on. The ten best of the week add up. The rules are in `Economy/Cup`, and both sides use them, so a player sees their new place as soon as a life ends.
+
+- **The list of a week** is an ordered data store with a hundred places, and there are five that take turns. Each mark is the number of the week followed by the points, so what is left of an old week is always below the first mark of a new one, and nothing has to be deleted.
+- **The points** are part of the profile (`Term` of the week), and the list only has a copy. If a server cannot send one, the next server where the player goes sends it.
+- **The prizes** of a week are given ten minutes after it ends, when the last marks have arrived: at once to those who are playing, and to the others when they come back, for up to four weeks. `Profile` remembers the last week that has been paid. There are also chests for everybody who reaches 1000, 2500 and 5000 points: they arrive with the summary of the life that does it.
+- **What does not count:** a private server. And in the experience of any life, absorbing the same player more than three times, or somebody of the own group: it would be a way of giving points to each other.
+
 ## Progress
 
 `Profile` never saves a copy: each save adds what has changed since the last one, inside `UpdateAsync`. So two servers can save the same player at the same time without losing anything. It is saved every 150 seconds, when the player leaves and when the server closes. If reading fails, the player plays with an empty profile that is only added to the real one, never written over it. If the player comes back at once, the server waits for the previous visit to be saved. What has been won or bought is saved a few seconds later, without waiting for the 150.
 
 Each field has its own way of being added: counters are added up, the biggest mass and the cosmetics are joined, of the choices the last one stays, and of two days, weeks or months the last one. The data has a version. Fields that a version does not know are saved again as they were, because during an update there are servers of two versions.
 
-The records of all the servers are an ordered data store with the best mass of each player.
+The records of all the servers are an ordered data store with the best mass of each player. Each store is saved with the identifier of its player, so that Roblox can delete what belongs to somebody who asks for it ([how](LAUNCH.md)).
+
+## Metrics
+
+`MetricsService` listens to what already happens and tells it to the analytics of Roblox: the first steps of a new player (arriving, playing, the end of the first life, playing again, the third life and the tenth), where sparks come from and where they go, and how long and how well each mode is played. Nothing depends on it: if Roblox fails, it says so once and the game goes on. In Studio nothing is sent.
 
 ## Rendering
 
@@ -174,8 +200,17 @@ The records of all the servers are an ordered data store with the best mass of e
 - **Perspective:** the camera looks straight down but has perspective, so what is higher than the playing surface looks bigger and displaced. `Canvas` resizes and moves each shape to cancel it, and everything appears exactly where the simulation says.
 - **Quality:** three levels change the number of parts of each disc, from which size the details are drawn, the number of drops and the bloom. In automatic, `QualityController` goes down when the frame rate drops and tries to come back after a while. No level hides information.
 - **Light:** white ambient light and no sun. The colours on screen are the ones in `Config.Theme`.
-- **Collection:** 173 pictures of dozens of frames each. Only the rows in view have frames, and they are used again while it moves.
-- **Screens:** nobody sees more than a 16:9 screen would. The interface is designed for 1280 x 720 and scaled to the real screen.
+- **Collection:** 178 pictures of dozens of frames each. Only the rows in view have frames, and they are used again while it moves.
+- **Screens:** nobody sees more than a 16:9 screen would.
+
+## Interface
+
+- **Size.** Everything is designed for 1280 x 720 and scaled to the real screen by `ScreenController`, with one `UIScale`. On a television (`GuiService.ViewportDisplaySize`) it is a fifth bigger, stays away from the edges and hides the chat window while there is a gamepad.
+- **Devices.** `InputController` says which one is in use (`Scheme`: pointer, touch or gamepad) and changes when the player changes. `KeyView` draws the key that does something, with the picture that Roblox has for each gamepad.
+- **Gamepad.** `FocusController` is a navigation of our own: it chooses the nearest button in a direction, from where the buttons really are, and moves the lists so that it can be seen. Everything that can be pressed goes through `Ui.addPress`, so a new button works with a gamepad without doing anything else. `SelectionOrder` says which one a screen begins with, from the lowest.
+- **Lists.** `Scroll` measures where the content of a list is instead of trusting `CanvasPosition`, and `areaOf` is the only one that asks Roblox where something is, because the tests have to answer in its place.
+- **The first visit.** Whoever has never played goes straight to a match, and the menu and the first present wait until it ends. `GuideController` explains one thing at a time, when it is about to be useful, for three lives; until the twentieth there is only a reminder of the keys.
+- **Texts.** `language` chooses the one of the player, or English when there is no file for it, and `say` puts the numbers and the names in. Only what is in English is left to the automatic translation of Roblox, and never the name of a player.
 
 ## Cost of the server
 
@@ -191,14 +226,15 @@ So the four arenas at once are between 4 % and 20 %, and dividing the players am
 ## Adding things
 
 - **A tuning value:** `Config/<Topic>`, and a rule in `ConfigValidator`.
-- **A cosmetic:** one entry in the file of its kind (`Skins`, `Paints`, `Hats`, `Trails`, `Bursts`) with its rarity and its origin (`Unlock`), and its name in `Config/Text`. A skin has to fit inside its membrane; the specs say if it does not. Never change the `Id` of one that exists.
+- **A cosmetic:** one entry in the file of its kind (`Skins`, `Paints`, `Hats`, `Trails`, `Bursts`) with its rarity and its origin (`Unlock`), and its name in `Config/Names`. A skin has to fit inside its membrane; the specs say if it does not. Never change the `Id` of one that exists.
 - **A season of the pass:** at the end of `Config/Pass.Seasons`, with `Since`, its cosmetics with `pass(n)`, two colours in `Theme.Seasons` and its name in `Text`.
 - **A chest, an offer or a pack:** `Config/Shop`. The odds that are shown come from there.
 - **A mission:** `Config/Missions`, with one of the statistics of a life (`Levels.emptyLife`). With a new statistic, `LifeService` has to count it.
 - **A code:** `src/server/Progress/Codes.luau`.
 - **A mode:** `Config/Modes`, at the end, with its texts and its colour in `Theme.Modes`. If it needs a rule that does not exist, add it to all of them with its usual value, and read it from `Ground`.
 - **A sound:** `Config/Sounds`, and a call to `SoundController`.
-- **A language:** another table in `Config/Text`.
+- **A language:** another file in `Config/Text`, a column in `Config/Names`, and its two letters in the lists of both. The specs find what is missing and what does not fit.
+- **A window:** `MenuController:Add` with its button of the menu, and its name in the specs `screens`, `chaos`, `interface` and `texts`.
 - **Something that can be bought or claimed:** a function in `Progress/Economy`, an action in `EconomyService` and the text of its `Reward`.
 - **A competitive rule:** `ArenaWorld.Step` if it is about what happens between cells, `Body.step` if the client has to predict it. Never in the client alone.
 - **Something that happens in the arena:** a new kind of event in `EventCodec`.

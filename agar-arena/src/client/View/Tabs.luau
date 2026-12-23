@@ -89,11 +89,11 @@ function Tabs.new(
 		tabs.Buttons[index], tabs.Notes[index], tabs.Dots[index] = button, note, dot
 		outlines[index] = outline
 	end
-	-- In the lower corners of the row, where nothing else goes.
+	-- In the lower corners of the row: a little under it, not to be over a long name.
 	for side, keys in { Config.Input.PreviousTab, Config.Input.NextTab } do
 		KeyView.new(keys, KEY_SIZE, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(side - 1, if side == 1 then 6 else -6, 1, -7),
+			Position = UDim2.new(side - 1, if side == 1 then 12 else -12, 1, -2),
 			ZIndex = 21,
 			Parent = tabs.Buttons[if side == 1 then 1 else #names],
 		})

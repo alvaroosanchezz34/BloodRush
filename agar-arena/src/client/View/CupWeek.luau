@@ -77,6 +77,7 @@ local function newRow(parent: Instance, index: number): Row
 		TextSize = 15,
 		TextXAlignment = LEFT,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		AutoLocalize = false,
 	})
 	local points = Ui.text({
 		Name = "Points",
@@ -262,6 +263,7 @@ function CupWeek.new(parent: Instance, width: number, height: number): CupWeek
 			TextColor3 = CupWeek.medal(index),
 			TextXAlignment = LEFT,
 			TextTruncate = Enum.TextTruncate.AtEnd,
+			AutoLocalize = false,
 			Parent = last,
 		})
 	end

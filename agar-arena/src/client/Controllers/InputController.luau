@@ -4,7 +4,8 @@
 	Answers two questions: where does the player want to go and what do they want to do?
 	With a mouse the cells go towards the cursor; with a touch screen a joystick appears
 	under the finger and there are buttons for the actions; with a gamepad its left stick
-	moves them. The scheme follows the device in use, so a tablet with a mouse works with both.
+	moves them, or its cross, which is all that the remote control of a television has. The
+	scheme follows the device in use, so a tablet with a mouse works with both.
 
 	Everything that a gamepad does arrives here, also for the interface: see FocusController.
 ]]
@@ -189,7 +190,9 @@ local function updateScheme()
 	local scheme: Scheme = SCHEMES[UserInputService.PreferredInput] or "Pointer"
 	if scheme ~= InputController.Scheme then
 		InputController.Scheme = scheme
+		-- A gamepad that is turned off does not say that its buttons have been released.
 		releaseAll()
+		table.clear(held)
 		KeyView.use(chooseKey)
 		InputController.SchemeChanged:Fire()
 	end
@@ -205,6 +208,16 @@ end
 function InputController.GetStick(_self: any, isLeft: boolean): (number, number)
 	local stick = (if isLeft then leftStick else rightStick):GetState() :: Vector2
 	return Joystick.aim(stick.X, -stick.Y, STICK.Deadzone, STICK.Full)
+end
+
+-- The same, with the cross when the left stick is at rest.
+local function padDirection(): (number, number)
+	local x, y = InputController:GetStick(true)
+	if x == 0 and y == 0 then
+		x = (if held[Key.DPadRight] then 1 else 0) - (if held[Key.DPadLeft] then 1 else 0)
+		y = (if held[Key.DPadDown] then 1 else 0) - (if held[Key.DPadUp] then 1 else 0)
+	end
+	return x, y
 end
 
 -- Turned on while the player has cells to control.
@@ -258,7 +271,7 @@ end
 function InputController.GetTarget(self: any, body: Body.Body): (number, number)
 	local camera = Workspace.CurrentCamera
 	if self.Scheme == "Gamepad" then
-		return stickTarget(body, self:GetStick(true))
+		return stickTarget(body, padDirection())
 	elseif self.Scheme == "Touch" or not camera then
 		return stickTarget(body, joystick:Direction())
 	end

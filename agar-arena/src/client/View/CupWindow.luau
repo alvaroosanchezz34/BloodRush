@@ -21,7 +21,7 @@ local say = require(script.Parent.say)
 
 local WIDTH, INNER = 720, 670
 local TABS_WIDTH, TABS_HEIGHT = 420, 40
-local BODY_TOP, BODY_HEIGHT = TABS_HEIGHT + 8, 292
+local BODY_TOP, BODY_HEIGHT = TABS_HEIGHT + 12, 292
 local TABS = { "WeekTab", "PrizesTab", "RecordsTab" }
 
 export type State = {

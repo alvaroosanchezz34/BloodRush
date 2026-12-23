@@ -44,6 +44,7 @@ function InvitationView.new(parent: Instance, answer: (accepts: boolean) -> ()):
 		TextSize = 15,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		AutoLocalize = false,
 		Text = "",
 	})
 	local text = Ui.text({

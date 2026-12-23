@@ -314,6 +314,62 @@ return function(test)
 		check.equal(canvas(dora).Menu.Play.Label.Text, "JOGAR")
 	end)
 
+	test("Roblox can translate what is in English, but neither the other languages nor any name", function()
+		local data = savedData(1, KNOWN)
+		play.fillCup(data, 0, { [71] = 900, [72] = 700 })
+		play.fillCup(data, -1, { [73] = 1900, [74] = 1700 })
+		play.fill(data, "BestMass1", { ["75"] = 5000 })
+		local engine, server, ana, beto = start({ Wild = true, Data = data }, {
+			{ Name = "Ana", Locale = "fr-fr" }, -- there is no French: it is in English
+			{ Name = "Beto", Locale = "es-es" },
+		})
+		local names = { Name71 = 0, Name72 = 0, Name73 = 0, Name74 = 0, Name75 = 0 }
+		for _, contender in world(ana).Contenders do
+			names[contender.Name] = 0
+		end
+		check.that(names.Ana and names.Beto, "somebody is missing")
+		-- The labels with the name of somebody and nothing to translate next to it.
+		local function look()
+			for _, label in ana.Game:GetDescendants() do
+				if not label:IsA("TextLabel") then
+					continue
+				end
+				local text = string.gsub(string.gsub(label.Text, "^%d+%.  ", ""), "  ·  .*$", "")
+				if names[text] then
+					names[text] += 1
+					local element = label
+					while element.AutoLocalize do
+						element = element.Parent
+						check.that(element:IsA("GuiBase2d"), `{label:GetFullName()} can be translated: {text}`)
+					end
+				end
+			end
+		end
+		play.join(engine, beto)
+		play.put(server, beto, { 0, 0, 3000 })
+		engine:Run(2.5) -- he is the first of the ranking
+		play.open(engine, ana, "Cup")
+		look()
+		ana:Click(canvas(ana).Cup.Content.RecordsTab)
+		engine:Run(0.3)
+		look()
+		ana:Click(canvas(ana).Cup.Close)
+		play.open(engine, ana, "Party")
+		look()
+		ana:Click(canvas(ana).Party.Close)
+		play.join(engine, ana)
+		play.put(server, ana, { 120, 0, 3000 })
+		engine:Run(0.5)
+		check.that(play.view(ana, "Beto"):FindFirstChild("NameTag", true), "there is nothing written on his cell")
+		look()
+		for name, count in names do
+			check.that(count > 0 or not string.match(name, "^Name"), `{name} was not seen`)
+		end
+		check.that(names.Beto >= 3, "he has to be in the ranking, on a cell and in the window")
+		check.equal(canvas(ana).Parent.AutoLocalize, true)
+		check.equal(canvas(beto).Parent.AutoLocalize, false)
+	end)
+
 	test("the protection counts down and goes away with it", function()
 		local engine, _, ana = start({}, { {} })
 		play.join(engine, ana)

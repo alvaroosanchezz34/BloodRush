@@ -95,6 +95,7 @@ function CupRecords.new(parent: Instance, width: number, height: number): CupRec
 	for index = 1, PLACES do
 		places[index] = newRow(frame, index, 2, LEFT_WIDTH, rowHeight)
 		places[index].Name.TextColor3 = if index == 1 then COLORS.Gold else COLORS.Text
+		places[index].Name.AutoLocalize = false
 	end
 	local own: { Row } = {}
 	for index = 1, 6 do

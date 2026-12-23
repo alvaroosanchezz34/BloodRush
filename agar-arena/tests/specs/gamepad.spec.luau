@@ -86,6 +86,78 @@ return function(test)
 		end
 		engine:Run(0.5)
 		check.equal(world(ana).Playing, true)
+		check.near(play.own(ana).X, x, 0.1, "nobody presses the cross any more")
+		checkQuiet(engine)
+	end)
+
+	test("with a remote control, which has no stick, the cross does everything", function()
+		local engine, server, ana = start({ Pellets = 0, Data = known() }, { { Gamepad = true } })
+		ana:SetDevice("MicroGamepad")
+		engine:Run(0.5)
+		check.equal(chosen(ana), "Play")
+		ana:PressPad("DPadDown")
+		engine:Run(0.1)
+		check.that(chosen(ana) ~= "Play", "the cross does not move in the menu")
+		focusOf(ana):_goTo(canvas(ana).Menu.Play)
+		ana:PressPad("ButtonA")
+		engine:Run(1)
+		check.that(world(ana).Playing, "it is not possible to play")
+		for name, way in DIRECTIONS do
+			play.put(server, ana, { 0, 0, 20 })
+			local release = ana:HoldPad(name)
+			engine:Run(1)
+			local before = play.own(ana)
+			local x, z = before.X, before.Z
+			engine:Run(1)
+			check.near(play.own(ana).X - x, way.X * play.TOP_SPEED, 1, `x with {name}`)
+			check.near(play.own(ana).Z - z, way.Y * play.TOP_SPEED, 1, `z with {name}`)
+			release()
+		end
+		-- Two of them, a diagonal: not faster than the others.
+		play.put(server, ana, { 0, 0, 20 })
+		local right, up = ana:HoldPad("DPadRight"), ana:HoldPad("DPadUp")
+		engine:Run(1)
+		local x, z = play.own(ana).X, play.own(ana).Z
+		engine:Run(1)
+		check.near(play.own(ana).X - x, play.TOP_SPEED / math.sqrt(2), 1, "x in a diagonal")
+		check.near(play.own(ana).Z - z, -play.TOP_SPEED / math.sqrt(2), 1, "z in a diagonal")
+		-- The stick, if there is one, goes first.
+		ana:MoveStick(1, -1, 0)
+		engine:Run(1)
+		x = play.own(ana).X
+		engine:Run(1)
+		check.near(play.own(ana).X - x, -play.TOP_SPEED, 1, "with the stick")
+		ana:MoveStick(1, 0, 0)
+		right()
+		up()
+		engine:Run(1)
+		x = play.own(ana).X
+		engine:Run(1)
+		check.near(play.own(ana).X, x, 0.1, "after releasing it")
+		checkQuiet(engine)
+	end)
+
+	test("a gamepad that is turned off leaves nothing pressed", function()
+		local engine, server, ana = start({ Pellets = 0 }, { { Gamepad = true } })
+		play.join(engine, ana)
+		play.put(server, ana, { 0, 0, 1000 })
+		play.aim(ana, 0, 0)
+		ana:HoldPad("ButtonX") -- and nobody releases it
+		ana:HoldPad("DPadRight")
+		engine:Run(0.5)
+		check.that(play.mass(server, ana) < 990, "it is not throwing mass")
+		ana:SetDevice("KeyboardAndMouse")
+		engine:Run(3) -- they run over what they had thrown
+		local mass = play.mass(server, ana)
+		play.put(server, ana, { 0, 0, 1000 })
+		engine:Run(3)
+		check.that(play.mass(server, ana) > 985, `it goes on throwing mass: {mass}`)
+		-- Neither when it comes back.
+		ana:SetDevice("Gamepad")
+		engine:Run(1)
+		local x = play.own(ana).X
+		engine:Run(1)
+		check.near(play.own(ana).X, x, 0.1, "the cross")
 		checkQuiet(engine)
 	end)
 
@@ -398,6 +470,40 @@ return function(test)
 		checkQuiet(engine)
 	end)
 
+	test("what is chosen is never left out of view when its list moves", function()
+		local engine, _, ana = start({ Data = known() }, { { Gamepad = true } })
+		engine:Run(0.5)
+		local shop = play.open(engine, ana, "Shop")
+		local focus = focusOf(ana)
+		local list = shop:FindFirstChildWhichIsA("ScrollingFrame", true)
+		while not focus.Chosen:IsDescendantOf(list) do
+			ana:PressPad("DPadDown")
+			engine:Run(0.1)
+		end
+		local others = {}
+		for _, push in { -1, 1 } do
+			ana:MoveStick(2, 0, push)
+			for _ = 1, 90 do
+				engine:Run(1 / 60)
+				others[focus.Chosen] = true
+				check.that(focus.Chosen:IsDescendantOf(list), `{chosen(ana)} is out of the list`)
+				local frame, box = layout.box(list), layout.box(focus.Chosen)
+				check.between((box.Top + box.Bottom) / 2, frame.Top - 1, frame.Bottom + 1, chosen(ana))
+			end
+			ana:MoveStick(2, 0, 0)
+			engine:Run(0.2)
+		end
+		check.that(play.count(others) > 1, `only {play.count(others)} have been chosen`)
+		checkQuiet(engine)
+	end)
+
+	test("the navigation of Roblox is off, not to have two", function()
+		local _, _, ana = start({}, { {} })
+		local service = ana.Game:GetService("GuiService")
+		check.equal(service.GuiNavigationEnabled, false)
+		check.equal(service.AutoSelectGuiEnabled, false)
+	end)
+
 	test("the right stick moves what does not fit, and what is chosen goes with it", function()
 		for _, inScreenPixels in { true, false } do
 			layout.CanvasInScreenPixels = inScreenPixels
@@ -434,6 +540,27 @@ return function(test)
 			checkQuiet(engine)
 		end
 		layout.CanvasInScreenPixels = true
+	end)
+
+	test("only what is chosen is bigger", function()
+		local engine, _, ana = start({ Data = known() }, { { Gamepad = true } })
+		engine:Run(0.5)
+		local focus = focusOf(ana)
+		for name in DIRECTIONS do
+			for _ = 1, 3 do
+				ana:PressPad(name)
+				engine:Run(0.05)
+			end
+		end
+		engine:Run(0.5)
+		local big = {}
+		for _, descendant in canvas(ana).Menu:GetDescendants() do
+			if descendant:IsA("UIScale") and descendant.Scale > 1.01 then
+				table.insert(big, descendant.Parent.Name)
+			end
+		end
+		check.equal(table.concat(big, " "), focus.Chosen.Name)
+		checkQuiet(engine)
 	end)
 
 	test("in a window with only a text, moving goes through it", function()
@@ -678,6 +805,22 @@ return function(test)
 			end
 		end
 		layout.CanvasInScreenPixels = true
+	end)
+
+	test("a list does not open beyond its end", function()
+		local data = known({ Month = { Period = 2027 * 12, Points = 1e6, Claimed = {} } })
+		local engine, _, ana = start({ Data = data }, { {} })
+		engine:Run(3)
+		local list = play.open(engine, ana, "Pass").Content.Tiers
+		engine:Run(0.8)
+		local last = -math.huge
+		for _, each in list:GetChildren() do
+			if each:IsA("GuiObject") and each.Visible then
+				last = math.max(last, layout.box(each).Right)
+			end
+		end
+		check.near(last, layout.box(list).Right, 12, "the last tier")
+		checkQuiet(engine)
 	end)
 
 	test("keyboard and touch keep working as always", function()

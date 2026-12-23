@@ -110,6 +110,7 @@ function DebugController.Init(_self: any)
 		Name = "Debug",
 		ResetOnSpawn = false,
 		DisplayOrder = 10,
+		AutoLocalize = false,
 		Enabled = false,
 	}, { label })
 	gui.Parent = localPlayer:WaitForChild("PlayerGui")

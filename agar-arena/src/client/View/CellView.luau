@@ -141,6 +141,7 @@ function CellView.new(subject: Subject, isCompanion: boolean?): CellView
 		Name = "NameTag",
 		SizeOffset = Vector2.new(0, -0.5), -- hangs from its upper edge
 		LightInfluence = 0,
+		AutoLocalize = false,
 		Enabled = false,
 	}, { name, mass })
 

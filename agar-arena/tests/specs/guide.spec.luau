@@ -31,6 +31,17 @@ return function(test)
 		return canvas(client).Guide.Check.Visible
 	end
 
+	-- The pictures that it has now.
+	local function pictures(client: any): string
+		local names = {}
+		for _, child in canvas(client).Guide:GetChildren() do
+			if child:IsA("Frame") and child.Visible and not string.match(child.Name, "^Key") then
+				table.insert(names, child.Name)
+			end
+		end
+		return table.concat(names, " ")
+	end
+
 	-- Runs until there is another card, for at most that long.
 	local function waitForCard(engine: any, client: any, seconds: number): string?
 		local before = card(client)
@@ -167,6 +178,33 @@ return function(test)
 		engine:Run(20)
 		check.equal(world(ana).Playing, false, "they were already choosing how to play")
 		check.equal(canvas(ana).Reward.Visible, true, "the welcome, now that there is a menu")
+		-- A place that is not published, in Studio: nothing is saved, and whoever is making the
+		-- game is somebody new each time.
+		local nothing = Engine.newData()
+		nothing.Published = false
+		engine, _, ana = start({ PlaysAtOnce = true, Data = nothing }, { {} })
+		check.equal(ana:Require("Client/Controllers/ProfileController").Arrived, true)
+		check.equal(canvas(ana).Menu.Visible, true, "at once")
+		engine:Run(5)
+		check.equal(world(ana).Playing, false)
+	end)
+
+	test("if there is no cell for who has just arrived, they see the menu after a moment", function()
+		local engine = Engine.new({ Wild = false, Hazards = false })
+		engine:StartServer()
+		local ana = engine:Join({ Ping = 0.3 })
+		local asked = 0
+		ana:Require("Client/Controllers/WorldController").RequestSpawn = function()
+			asked += 1 -- and nobody answers
+		end
+		engine:Run(1.5)
+		check.equal(asked, 1)
+		check.equal(canvas(ana).Menu.Visible, false, "too soon")
+		engine:Run(2)
+		check.equal(world(ana).Playing, false)
+		check.equal(canvas(ana).Menu.Visible, true)
+		check.equal(asked, 1, "they choose now")
+		checkQuiet(engine)
 	end)
 
 	test("who comes after a friend plays where they are, or waits for the round in the menu", function()
@@ -231,16 +269,19 @@ return function(test)
 		-- Far from everything that has to be explained later.
 		engine:Run(0.5)
 		check.equal(card(ana), "Point with the mouse to move. Eat the lights to grow.")
+		check.equal(pictures(ana), "Move")
 		check.equal(isDone(ana), false)
 		play.put(server, ana, { 0, 700, 20 + GUIDE.Grow + 1 })
 		engine:Run(0.5)
 		check.equal(isDone(ana), true, "after eating")
+		check.equal(pictures(ana), "Check")
 		check.equal(waitForCard(engine, ana, 6), nil, "there is nothing else to explain yet")
 
 		-- Somebody else.
 		play.put(server, beto, { 45, 700, 27 })
 		check.equal(waitForCard(engine, ana, 3), "Cover the smaller cells to absorb them. Run from the bigger ones.")
 		check.equal(isDone(ana), false)
+		check.equal(pictures(ana), "Absorb")
 		engine:Run(GUIDE.TipSeconds + 0.5)
 		check.equal(card(ana), nil, "a tip goes away on its own")
 
@@ -249,6 +290,7 @@ return function(test)
 		check.equal(waitForCard(engine, ana, 3), nil, "too soon")
 		play.put(server, ana, { 0, 700, GUIDE.SplitMass + 3 })
 		check.equal(waitForCard(engine, ana, 2), "Divide: half of you is launched forwards and gets further.")
+		check.equal(pictures(ana), "Split", "with the one before")
 		local keys = canvas(ana).Guide.KeySplit.KeyView
 		check.equal(keys.Visible, true)
 		check.equal(keys.Cap.Key.Text, "SPACE")
@@ -256,9 +298,12 @@ return function(test)
 		engine:Run(0.3)
 		check.equal(isDone(ana), true, "after dividing")
 
-		-- Throwing mass.
+		-- Throwing mass, but not at once: there is a moment without any card.
 		play.put(server, ana, { 0, 700, 200 })
-		check.equal(waitForCard(engine, ana, 5), "Throw some mass: as bait, or to feed a friend.")
+		engine:Run(GUIDE.DoneSeconds)
+		check.equal(card(ana), nil)
+		check.equal(waitForCard(engine, ana, GUIDE.RestSeconds - 0.4), nil, "too soon after the other one")
+		check.equal(waitForCard(engine, ana, 1), "Throw some mass: as bait, or to feed a friend.")
 		check.equal(canvas(ana).Guide.KeyThrow.KeyView.Cap.Key.Text, "W")
 		check.equal(canvas(ana).Guide.KeySplit.Visible, false, "the key of something else")
 		ana:Press(KeyCode.W)
@@ -336,6 +381,56 @@ return function(test)
 		play.put(server, beto, { 2, 700, 3000 })
 		engine:Run(1)
 		check.equal(card(ana), nil, "over the summary")
+		checkQuiet(engine)
+	end)
+
+	test("how to move is learnt by eating, not by beginning with more mass", function()
+		local engine, server, ana, beto = start({ Pellets = 0 }, { {}, {} })
+		play.join(engine, ana, beto)
+		play.put(server, ana, { 0, 700, 20 })
+		engine:Run(1)
+		check.equal(isDone(ana), false)
+		play.put(server, beto, { 2, 700, 3000 })
+		engine:Run(3)
+		-- In this arena everybody begins with three times as much.
+		ana:Click(canvas(ana).Summary.Menu)
+		engine:Run(0.5)
+		play.dismiss(engine, ana)
+		ana:Click(canvas(ana).Menu.Frenzy)
+		engine:Run(1)
+		play.join(engine, ana)
+		engine:Run(1)
+		check.that(play.mass(server, ana) > 20 + GUIDE.Grow, "it is not that arena")
+		check.equal(card(ana), "Point with the mouse to move. Eat the lights to grow.")
+		check.equal(isDone(ana), false, "they have not eaten yet")
+		checkQuiet(engine)
+	end)
+
+	test("a crystal that has been shattered is not explained until it grows again", function()
+		local engine, server, ana, beto = start({ Pellets = 0, Hazards = true }, { {}, {} })
+		play.join(engine, ana, beto)
+		play.put(server, ana, { 0, 700, 20 })
+		play.put(server, beto, { -900, 0, 20 })
+		engine:Run(1)
+		play.put(server, ana, { 0, 700, 20 + GUIDE.Grow + 1 })
+		engine:Run(5) -- they know how to move
+		local crystals, whirlpools = dangers(ana)
+		local x, z = placeBy(crystals, GUIDE.Near - 15, crystals, whirlpools)
+		-- The one that is near that place.
+		local nearest, least = nil, math.huge
+		for _, crystal in crystals do
+			local far = (crystal[1] - x) ^ 2 + (crystal[2] - z) ^ 2
+			if far < least then
+				nearest, least = crystal, far
+			end
+		end
+		play.put(server, beto, { nearest[1], nearest[2], 900 })
+		engine:Run(0.5)
+		check.that(#play.colony(server, beto).Pieces > 1, "it has not been shattered")
+		play.put(server, beto, { -900, 0, 20 })
+		engine:Run(0.3)
+		play.put(server, ana, { x, z, 30 })
+		check.equal(waitForCard(engine, ana, 4), nil, "there is nothing there now")
 		checkQuiet(engine)
 	end)
 
@@ -417,6 +512,14 @@ return function(test)
 					local text = check.that(card(ana), `there is no card number {seen}`) or card(ana)
 					for _, problem in layout.problems(ana, canvas(ana)) do
 						table.insert(problems, `{text}: {problem}`)
+					end
+					-- All of the card, not only its letters.
+					local root = canvas(ana)
+					for _, other in { root.Mass, root.Ranking, root.Minimap, root.Actions.Split, root.Actions.Throw } do
+						local isShown = other.Visible and other.Parent.Visible
+						if isShown and layout.overlap(layout.box(root.Guide), layout.box(other)) then
+							table.insert(problems, `{text}: the card is over {other.Name}`)
+						end
 					end
 				end
 				play.put(server, beto, { -900, 0, 20 })

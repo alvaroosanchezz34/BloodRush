@@ -85,6 +85,7 @@ local function newSlot(parent: Instance, index: number): Slot
 		Font = FONTS.Strong,
 		TextSize = 13,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		AutoLocalize = false,
 		Text = "",
 	})
 	local place = Ui.text({
@@ -133,6 +134,7 @@ local function newRow(parent: Instance, index: number, invite: (userId: number) 
 		TextSize = 15,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		AutoLocalize = false,
 	})
 	local friend = Ui.text({
 		Name = "Friend",

@@ -85,6 +85,7 @@ local function newRow(index: number): Row
 	local place = cell("Place", 7, 20, Enum.TextXAlignment.Right)
 	place.TextColor3 = COLORS.MutedText
 	local name = cell("Name", 54, 108, Enum.TextXAlignment.Left)
+	name.AutoLocalize = false
 	local mass = cell("Mass", 162, WIDTH - 162 - 14, Enum.TextXAlignment.Right)
 	local frame = Ui.group({
 		Name = `Row{index}`,

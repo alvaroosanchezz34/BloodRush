@@ -2,7 +2,7 @@
 
 A competitive multiplayer survival game for Roblox: you are a cell, you grow by eating, you absorb everybody smaller than you and you fight to rule a circular arena. Built with Luau and Rojo, without external assets.
 
-**Status:** version 2.0.0. The first version was the game; this one adds modes, cosmetics, chests, a gachapon, a shop, missions and a monthly pass ([roadmap](docs/ROADMAP.md)). What it needs now is to be played: the checks run the real scripts on an emulated Roblox, but only a test in Roblox Studio and on real devices can tell how it looks, sounds and feels. [docs/TESTING.md](docs/TESTING.md) has the checklist and [docs/LAUNCH.md](docs/LAUNCH.md) the steps to publish it.
+**Status:** version 2.1.0, complete and ready to be published once it has been tried ([roadmap](docs/ROADMAP.md)). The checks run the real scripts on an emulated Roblox, but only a test in Roblox Studio and on real devices can tell how it looks, sounds and feels. [docs/TESTING.md](docs/TESTING.md) has the checklist and [docs/LAUNCH.md](docs/LAUNCH.md) the steps to publish it.
 
 This folder is a complete project of its own. It shares the repository with another game but no code with it, and can be moved to its own repository as it is.
 
@@ -15,6 +15,7 @@ This folder is a complete project of its own. It shares the repository with anot
 - **Whirlpools** drag everybody and wear giants down; what they lose comes out as food.
 - **The crown** is for the biggest cell. Everybody sees where the king is.
 - **Wild cells** fill the arena when there are few players, and make room for them as they arrive. Each one has its own character.
+- **Whoever arrives for the first time** goes straight to play, and the game explains each thing when it is about to be useful.
 
 ### Modes
 
@@ -27,9 +28,15 @@ All of them run in the same server, each one in its own arena, and changing take
 | **Last cell** | One life per round and a border that closes. The last one standing wins |
 | **Frenzy** | A small arena, more speed, twelve pieces that join soon, and more experience |
 
+### With others
+
+- **Groups** of up to six friends, who go together to the same arena and to the same team, see where the others are and earn more. With an invitation, with the party of Roblox or by joining a friend.
+- **The weekly cup**, among the players of all the servers: the ten best lives of each week give points, the first hundred win prizes and exclusive cosmetics, and everybody can win up to three chests.
+- **World records** of the biggest cells.
+
 ### What is earned
 
-- **173 cosmetics** of five rarities: 64 skins, 36 paints, 30 hats, 24 trails and 19 bursts for when somebody is absorbed. None of them gives any advantage.
+- **178 cosmetics** of five rarities: 65 skins, 37 paints, 31 hats, 25 trails and 20 bursts for when somebody is absorbed. None of them gives any advantage.
 - **Sparks**, the currency, are only earned by playing: lives, rounds, levels, missions and gifts. They are not sold.
 - **Three chests** and a **gachapon** with a collection of the week. Their odds are always in sight, they never come out empty, and nothing is repeated while there is something new.
 - **Offers** of the day, of the week and of the month, which change at the same time everywhere.
@@ -37,7 +44,7 @@ All of them run in the same server, each one in its own arena, and changing take
 - **A pass** each month with twenty tiers, a free track and a premium one that can be bought with sparks. What was not claimed is given when the month ends.
 - Optionally, three packs and the premium pass for Robux: they say exactly what they contain, and stay hidden until their products are created ([how](docs/LAUNCH.md)).
 
-In English and Spanish, for computers, phones and tablets. Progress, choices and settings are saved.
+In English, Spanish and Portuguese, for computers, phones, tablets and consoles. Progress, choices and settings are saved.
 
 ## Quick start
 
@@ -67,12 +74,13 @@ In Visual Studio Code open this folder, not its parent, so that the settings and
 
 ## Controls
 
-| | Mouse and keyboard | Touch |
-|---|---|---|
-| Move | The cells follow the cursor; close to them they slow down | Drag a finger anywhere |
-| Divide | Space or left click | Upper button |
-| Throw mass | W, E or right click; hold it to repeat | Lower button; hold it to repeat |
-| Performance and network figures | F3 | |
+| | Mouse and keyboard | Touch | Gamepad |
+|---|---|---|---|
+| Move | The cells follow the cursor; close to them they slow down | Drag a finger anywhere | Left stick, or the cross |
+| Divide | Space or left click | Upper button | A or R2 |
+| Throw mass | W, E or right click; hold it to repeat | Lower button; hold it to repeat | X or L2; hold it to repeat |
+| Menus | The mouse; Enter to play | The finger | Left stick or cross, A to press, B to go back, L1 and R1 for the parts of a window, right stick for the lists |
+| Performance and network figures | F3 | | |
 
 Only in Studio, to try things without waiting for them:
 
@@ -83,6 +91,7 @@ Only in Studio, to try things without waiting for them:
 | X | Experience |
 | G | Sparks and tickets for the gachapon |
 | P | A tier of the pass |
+| C | What the first one of the weekly cup wins |
 | N | The next part of the round |
 
 ## Tuning
@@ -100,10 +109,12 @@ Every value is in `src/shared/Config`, one file per topic. They are frozen at ru
 | `Economy` | Sparks per experience, prizes of the levels, daily gifts, friends and weekend |
 | `Rarities`, `Shop` | Prices, odds of the chests and the gachapon, offers, welcome, packs for Robux |
 | `Pass`, `Missions` | Tiers and seasons of the pass, missions of the day and of the week |
+| `Cup`, `Party` | Points, places and prizes of the weekly cup; size of the groups and invitations |
+| `Guide` | When each thing is explained to a new player, and for how long |
 | `Skins`, `Paints`, `Hats`, `Trails`, `Bursts`, `Glyphs` | The cosmetics: how each one looks and how it is obtained |
 | `Sounds`, `Quality`, `Settings` | Sounds and volumes, levels of detail, options of the player |
-| `Text` | Every text, in each language |
-| `Net`, `Progress`, `Input`, `Game` | Network, saving, keys, version |
+| `Text`, `Names` | Every text, with a file for each language, and the names of the cosmetics |
+| `Net`, `Progress`, `Input`, `Game` | Network, saving, keys and sticks, name of the game and version |
 
 The codes are the exception: they are in `src/server/Progress/Codes.luau`, because what is in `shared` can be read by anybody.
 

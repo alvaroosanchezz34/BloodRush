@@ -89,8 +89,6 @@ function Scroll.show(list: ScrollingFrame, element: GuiObject, margin: number)
 	local corner, size = areaOf(element)
 	local from = (corner - start) / scale - Vector2.new(margin, margin)
 	size = size / scale + 2 * Vector2.new(margin, margin)
-	local goal = goals[list]
-	at = if goal then goal.Place else at
 	local place = Vector2.new(fit(at.X, view.X, from.X, size.X), fit(at.Y, view.Y, from.Y, size.Y))
 	Scroll.to(list, clamp(place, lastOf(list, view)))
 end
