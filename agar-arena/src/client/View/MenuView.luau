@@ -1,8 +1,9 @@
 --!strict
 --[[
 	MenuView
-	The start screen: what the player has, the ways to play, the button to do it and the
-	buttons that open the windows. Only layout and style; MenuController does the rest.
+	The start screen: what the player has, the ways to play, the button to do it, with the
+	group on one side and the records on the other, and the buttons that open the other
+	windows. Only layout and style; MenuController does the rest.
 
 	There is a lot to see and phones are short: the sizes go from the ones of a screen with
 	SHORT pixels of height to the ones of a screen with TALL.
@@ -31,12 +32,15 @@ local LEVEL_WIDTH = { Least = 110, Most = 230 }
 local SPARKS_WIDTH, TICKETS_WIDTH = 124, 84
 local CARD_WIDTH, TAB_WIDTH = 236, 138 -- at the most
 local PLAY_WIDTH = 248
+local SIDE_WIDTH = 236 -- of the buttons at the sides of the one to play, at the most
 local VERSION_WIDTH = 60
 
 -- The windows of the lower part and those of the upper right corner.
 local TABS = { "Shop", "Chests", "Pass", "Missions", "Collection" }
 local TAB_ICONS: { [string]: string } = { Shop = "Shop", Chests = "Gacha", Pass = "Pass", Missions = "Missions" }
-local CORNER = { "Records", "Settings", "Help" }
+local CORNER = { "Settings", "Help" }
+local SIDES = { "Party", "Records" }
+local SIDE_ICONS: { [string]: string } = { Party = "Friends", Records = "Cup" }
 
 export type State = {
 	Level: number,
@@ -51,6 +55,8 @@ export type State = {
 	Watching: string,
 	Outfit: Choices.Outfit,
 	Dots: { [string]: boolean }, -- windows where there is something new
+	Members: { { Arena: number, Outfit: Choices.Outfit, [any]: any } }, -- of the group
+	Friends: number, -- in this server, without a group
 }
 
 export type MenuView = {
@@ -73,6 +79,9 @@ type Card = {
 }
 
 type Tab = { Button: TextButton, Icon: Frame, Label: TextLabel, Dot: Frame }
+
+-- A wide button with an icon, a title and a line under it.
+type Side = { Button: TextButton, Icon: Frame, Texts: Frame, Title: TextLabel, Note: TextLabel }
 
 local MenuView = {}
 
@@ -127,6 +136,22 @@ local function newTab(name: string): Tab
 		BackgroundTransparency = COLORS.PanelTransparency,
 	}, { Ui.corner(16), Ui.outline(), icon, label, dot })
 	return { Button = button, Icon = icon, Label = label, Dot = dot }
+end
+
+local function newSide(name: string): Side
+	local icon = Ui.group({ Name = "Icon", AnchorPoint = Vector2.new(0, 0.5) })
+	Pictures.icon(icon, SIDE_ICONS[name])
+	local title = text("Title", FONTS.Strong, COLORS.Text, Enum.TextXAlignment.Left)
+	local note = text("Note", FONTS.Body, COLORS.MutedText, Enum.TextXAlignment.Left)
+	note.AnchorPoint = Vector2.new(0, 1)
+	note.Position = UDim2.fromScale(0, 1)
+	local texts = Ui.group({ Name = "Texts", AnchorPoint = Vector2.new(0, 0.5) }, { title, note })
+	local button = Ui.plainButton({
+		Name = name,
+		BackgroundColor3 = COLORS.Panel,
+		BackgroundTransparency = COLORS.PanelTransparency,
+	}, { Ui.pill(), Ui.outline(), icon, texts })
+	return { Button = button, Icon = icon, Texts = texts, Title = title, Note = note }
 end
 
 local function newCornerButton(name: string): TextButton
@@ -204,6 +229,19 @@ function MenuView.new(parent: Instance): MenuView
 	for _, name in CORNER do
 		buttons[name] = newCornerButton(name)
 	end
+	local sides: { [string]: Side } = {}
+	for _, name in SIDES do
+		sides[name] = newSide(name)
+		buttons[name] = sides[name].Button
+	end
+	sides.Records.Title.Text = say("Records")
+	-- The members of the group take the place of the line under its title.
+	local company = Ui.group({
+		Name = "Members",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Parent = sides.Party.Texts,
+	})
 	local others: { any } =
 		{ levelChip, purse.Sparks, purse.Tickets, title, tagline, about, status, notice, watching, version, play }
 	for _, group in { modes, buttons, others } :: { any } do
@@ -222,6 +260,43 @@ function MenuView.new(parent: Instance): MenuView
 			holder:ClearAllChildren()
 			Pictures.cell(holder, outfit, 0)
 		end
+	end
+
+	local companySize = 0 -- of each cell, in pixels
+	local together = "" -- how the cells of the group are drawn
+	local function drawCompany(members: { { Outfit: Choices.Outfit, [any]: any } })
+		local keys = { tostring(companySize) }
+		for index, member in members do
+			keys[index + 1] = `{member.Outfit.Skin}/{member.Outfit.Paint}/{member.Outfit.Hat}`
+		end
+		local key = table.concat(keys, " ")
+		if key == together then
+			return
+		end
+		together = key
+		company:ClearAllChildren()
+		for index, member in members do
+			local holder = Ui.group({
+				Name = `Member{index}`,
+				Position = UDim2.fromOffset((index - 1) * (companySize + 3), 0),
+				Size = UDim2.fromOffset(companySize, companySize),
+				Parent = company,
+			})
+			Pictures.cell(holder, member.Outfit, 0)
+		end
+	end
+
+	local shown: State? = nil
+	local function showCompany(members: { { Outfit: Choices.Outfit, [any]: any } }, friends: number)
+		local side, hasGroup = sides.Party, #members > 0
+		side.Title.Text = say(if hasGroup then "Party" else "PlayWithFriends")
+		side.Note.Text = if hasGroup
+			then ""
+			elseif friends == 1 then say("OneFriendHere")
+			elseif friends > 1 then say("FriendsHere", { count = friends })
+			else say("MakeGroup")
+		side.Note.TextColor3 = if friends > 0 then COLORS.Positive else COLORS.MutedText
+		drawCompany(members)
 	end
 
 	local function fit(screen: Vector2)
@@ -284,6 +359,25 @@ function MenuView.new(parent: Instance): MenuView
 		local playHeight = mix(50, 66)
 		put(play, middle, y + playHeight / 2, PLAY_WIDTH, playHeight)
 		playLabel.TextSize = mix(20, 24)
+		local sideWidth = math.min((width - PLAY_WIDTH) / 2 - gap - MARGIN, SIDE_WIDTH)
+		local sideIcon = playHeight - mix(18, 24)
+		local sideLeft = mix(14, 18) + sideIcon + mix(8, 12)
+		companySize = mix(18, 23)
+		for order, name in SIDES do
+			local side, sign = sides[name], if order == 1 then -1 else 1
+			local x = middle + sign * (PLAY_WIDTH / 2 + gap + sideWidth / 2)
+			put(side.Button, x, y + playHeight / 2, sideWidth, playHeight)
+			side.Icon.Position = UDim2.new(0, mix(14, 18), 0.5, 0)
+			side.Icon.Size = UDim2.fromOffset(sideIcon, sideIcon)
+			side.Texts.Position = UDim2.new(0, sideLeft, 0.5, 0)
+			side.Texts.Size = UDim2.new(1, -sideLeft - 10, 0, mix(34, 44))
+			side.Title.TextSize, side.Note.TextSize = mix(12, 14), mix(12, 13)
+			side.Title.Size, side.Note.Size = UDim2.new(1, 0, 0, 16), UDim2.new(1, 0, 0, 16)
+		end
+		company.Size = UDim2.new(1, 0, 0, companySize)
+		if shown then
+			drawCompany(shown.Members)
+		end
 		y += playHeight + mix(4, 10)
 		status.TextSize = mix(13, 14)
 		put(status, middle, y + 9, 700, 18)
@@ -324,6 +418,11 @@ function MenuView.new(parent: Instance): MenuView
 		end,
 		Fit = fit,
 		Show = function(state: State)
+			shown = state
+			local inArena: { [number]: number } = {} -- members of the group
+			for _, member in state.Members do
+				inArena[member.Arena] = (inArena[member.Arena] or 0) + 1
+			end
 			levelText.Text = say("Level", { level = state.Level })
 			experienceText.Text = `{Ui.number(state.Experience)} / {Ui.number(state.Needed)}`
 			fill(state.Experience / state.Needed)
@@ -335,10 +434,15 @@ function MenuView.new(parent: Instance): MenuView
 				card.Outline.Thickness = if chosen then 3 else 1.5
 				card.Outline.Transparency = if chosen then 0 else 0.4
 				card.Button.BackgroundColor3 = if chosen then palette.FloorCenter else COLORS.Panel
-				local count = state.Crowds[index] or 0
-				card.Players.Text = if count == 1 then say("OnePlayer") else say("Players", { count = count })
-				card.Players.Visible = count > 0
-				card.Name.Size = UDim2.new(1, 0, 1, if count > 0 then -22 else 0)
+				local count, mine = state.Crowds[index] or 0, inArena[index]
+				card.Players.Text = if mine
+					then say("GroupHere", { count = mine })
+					elseif count == 1 then say("OnePlayer")
+					else say("Players", { count = count })
+				card.Players.TextColor3 = if mine then COLORS.Positive else COLORS.MutedText
+				local isTold = count > 0 or mine ~= nil
+				card.Players.Visible = isTold
+				card.Name.Size = UDim2.new(1, 0, 1, if isTold then -22 else 0)
 			end
 			about.Text = say("Mode" .. Config.Modes[state.Arena].Id .. "Text")
 			playLabel.Text = say(if state.Waiting then "Cancel" else "Play")
@@ -347,6 +451,7 @@ function MenuView.new(parent: Instance): MenuView
 				tab.Dot.Visible = state.Dots[name] == true
 			end
 			drawCell(state.Outfit)
+			showCompany(state.Members, state.Friends)
 		end,
 	}
 end

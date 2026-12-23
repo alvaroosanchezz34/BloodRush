@@ -2,7 +2,8 @@
 --[[
 	RankingView
 	The list with the biggest ones. When this player is not among them, their own place is
-	shown at the end. The names of the wild cells are in a softer colour.
+	shown at the end. The names of the wild cells are in a softer colour, and the ones of
+	the group of the player in another one.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +29,7 @@ export type Entry = {
 	IsKing: boolean,
 	IsMe: boolean,
 	IsWild: boolean,
+	IsCompanion: boolean,
 }
 
 type Row = {
@@ -134,7 +136,10 @@ function RankingView.new(parent: Instance): RankingView
 					row.Crown.Visible = entry.IsKing
 					row.Name.Text = entry.Name
 					row.Name.Font = if entry.IsMe then FONTS.Strong else FONTS.Body
-					row.Name.TextColor3 = if entry.IsWild then COLORS.MutedText else COLORS.Text
+					row.Name.TextColor3 = if entry.IsWild
+						then COLORS.MutedText
+						elseif entry.IsCompanion then COLORS.Positive
+						else COLORS.Text
 					row.Mass.Text = if entry.Mass then Ui.number(entry.Mass) else ""
 				end
 			end

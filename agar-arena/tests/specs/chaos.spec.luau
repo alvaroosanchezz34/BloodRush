@@ -103,6 +103,7 @@ return function(test)
 		local function join(userId: number): any
 			local options = screens.client(pick(screens.LIST), pick({ "en-us", "es-es" }))
 			options.UserId = userId
+			options.Follows, options.Party = below(#PLAYERS + 1), pick({ "", "", "abc" })
 			options.Fps = 20
 			options.Ping, options.Jitter, options.Loss = engine:Random() * 0.2, 0.02, 0.02
 			return engine:Join(options)
@@ -119,7 +120,7 @@ return function(test)
 				end
 			elseif choice < 78 then
 				play.point(client, below(360), below(300))
-				client:Press(pick({ KeyCode.Space, KeyCode.W }))
+				client:Press(pick({ KeyCode.Space, KeyCode.W, KeyCode.Y }))
 			elseif choice < 86 then
 				client:Press(KeyCode[pick(KEYS)])
 			elseif choice < 90 and #there.ScrollingFrame > 0 then
@@ -135,8 +136,27 @@ return function(test)
 			end
 		end
 
+		-- Who is in the group of a client, for itself and for the server.
+		local function group(client: any): (string, string)
+			local known, actual = {}, {}
+			for _, member in client:Require("Client/Controllers/PartyController").Members do
+				table.insert(known, member.UserId)
+			end
+			local party = play.contender(server, client).Party
+			for _, contender in server:Require("Server/Services/RosterService").Contenders do
+				if party > 0 and contender.Party == party then
+					table.insert(actual, contender.UserId)
+				end
+			end
+			table.sort(known)
+			table.sort(actual)
+			return table.concat(known, " "), table.concat(actual, " ")
+		end
+
 		-- Each client has what the server knows.
 		local function compare(client: any)
+			local known, actual = group(client)
+			check.equal(known, actual, `the group of {client.Player.UserId}`)
 			local Players = server:Require("Server/Services/PlayerService")
 			local Progress = server:Require("Server/Services/ProgressService")
 			local profile = Progress:Of(Players.Sessions[client.ServerPlayer])

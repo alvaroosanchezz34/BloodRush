@@ -133,7 +133,8 @@ local function label(font: Enum.Font): TextLabel
 	})
 end
 
-function CellView.new(subject: Subject): CellView
+-- `isCompanion`: its owner is in the group of the player.
+function CellView.new(subject: Subject, isCompanion: boolean?): CellView
 	local container = Instance.new("Folder")
 	local name, mass = label(THEME.Fonts.Strong), label(THEME.Fonts.Body)
 	local billboard: BillboardGui = create("BillboardGui", {
@@ -183,12 +184,12 @@ function CellView.new(subject: Subject): CellView
 		_phase = 0,
 		_visible = false,
 	}, CellView)
-	self:Show(subject)
+	self:Show(subject, isCompanion)
 	return self
 end
 
 -- Starts drawing `subject`. Views are reused, so everything is set again here.
-function CellView.Show(self: CellView, subject: Subject)
+function CellView.Show(self: CellView, subject: Subject, isCompanion: boolean?)
 	self.Id = subject.Id
 	self.Leads, self.Crowned = false, false
 	self._subject = subject
@@ -203,11 +204,11 @@ function CellView.Show(self: CellView, subject: Subject)
 	self._phase = math.random() * 2 * math.pi
 	self._massShown = -1
 	self._massTime = 0
-	self:Dress()
+	self:Dress(isCompanion)
 end
 
 -- Applies the name and the colours of its owner.
-function CellView.Dress(self: CellView)
+function CellView.Dress(self: CellView, isCompanion: boolean?)
 	local contender = self._subject.Contender
 	local colors = Wear.colors(contender.Outfit, contender.Team)
 	self._colors = colors
@@ -220,7 +221,10 @@ function CellView.Dress(self: CellView)
 	self._core:Paint(colors.Core)
 	self._gloss:Paint(WHITE, STYLE.GlossTransparency)
 	self._name.Text = contender.Name
-	self._name.TextColor3 = if contender.UserId == 0 then THEME.Ui.MutedText else THEME.Ui.Text
+	self._name.TextColor3 = if contender.UserId == 0
+		then THEME.Ui.MutedText
+		elseif isCompanion then THEME.Ui.Positive
+		else THEME.Ui.Text
 	self._container.Name = `Cell {contender.Name}`
 end
 

@@ -1,10 +1,10 @@
 --!strict
 --[[
 	MinimapView
-	The whole arena in a small circle: the player's own cells, those of their team, the king,
-	the whirlpools, how far the border has closed and the piece of the arena that is on
-	screen. The other players are not shown: finding them, and hiding from them, is part of
-	the game.
+	The whole arena in a small circle: the player's own cells, those of their team and of
+	their group, the king, the whirlpools, how far the border has closed and the piece of the
+	arena that is on screen. The other players are not shown: finding them, and hiding from
+	them, is part of the game.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,10 +21,11 @@ local create = require(script.Parent.create)
 
 local THEME = Config.Theme
 local MIN_DOT = 5 -- pixels
-local ALLY_DOT = 6
+local ALLY_DOT, COMPANION_DOT = 6, 10
 local CROWN_SIZE = 20
 
 export type Place = { X: number, Z: number }
+export type Companion = { X: number, Z: number, Color: Color3 }
 export type State = {
 	Ground: Ground.Ground,
 	Tick: number,
@@ -37,6 +38,7 @@ export type State = {
 	OwnColor: Color3,
 	Allies: { Place },
 	AllyColor: Color3,
+	Companions: { Companion },
 }
 
 local MinimapView = {}
@@ -48,7 +50,8 @@ export type MinimapView = typeof(setmetatable(
 		_floor: Frame,
 		_whirlpools: { Frame },
 		_dots: { Frame },
-		_allies: { Frame }, -- created as they are needed
+		_allies: { Frame }, -- created as they are needed, like the next ones
+		_companions: { Frame },
 		_crown: Frame,
 		_screen: Frame,
 		_mode: number, -- whose colours it has
@@ -98,6 +101,7 @@ function MinimapView.new(parent: Instance): MinimapView
 		_whirlpools = whirlpools,
 		_dots = dots,
 		_allies = {} :: { Frame },
+		_companions = {} :: { Frame },
 		_crown = crown,
 		_screen = screen,
 		_mode = 0,
@@ -161,6 +165,22 @@ function MinimapView.Show(self: MinimapView, state: State)
 	end
 	for index = used + 1, #self._dots do
 		self._dots[index].Visible = false
+	end
+	for index = #self._companions + 1, #state.Companions do
+		self._companions[index] = Ui.circle({
+			Name = "Companion",
+			Size = UDim2.fromOffset(COMPANION_DOT, COMPANION_DOT),
+			ZIndex = 4,
+			Parent = self.Frame,
+		}, { create("UIStroke", { Color = THEME.Ui.Text, Thickness = 1.5 }) })
+	end
+	for index, dot in self._companions do
+		local companion = state.Companions[index]
+		dot.Visible = companion ~= nil
+		if companion then
+			dot.BackgroundColor3 = companion.Color
+			dot.Position = toMap(companion.X, companion.Z)
+		end
 	end
 	for index = #self._allies + 1, #state.Allies do
 		self._allies[index] = Ui.circle({

@@ -50,6 +50,7 @@ local function entryOf(place: number, owner: number, mass: number?): RankingView
 		IsKing = owner == RankingController.Ranking.King,
 		IsMe = WorldController.Me ~= nil and owner == WorldController.Me.Owner,
 		IsWild = contender ~= nil and contender.UserId == 0,
+		IsCompanion = contender ~= nil and WorldController:IsCompanion(contender),
 	}
 end
 
@@ -66,6 +67,18 @@ local function showRanking()
 		table.insert(entries, entryOf(state.Place, me.Owner, if own then own.Mass else nil))
 	end
 	ranking.Show(entries)
+end
+
+-- Those who are in the group of the player, each one with their colour.
+local function companions(): { MinimapView.Companion }
+	local list: { MinimapView.Companion } = {}
+	for _, companion in RankingController.Ranking.Companions do
+		local contender = WorldController.Contenders[companion.Owner]
+		if contender then
+			table.insert(list, { X = companion.X, Z = companion.Z, Color = Wear.tint(contender) })
+		end
+	end
+	return list
 end
 
 local function arrange()
@@ -126,6 +139,7 @@ function ContestController.Update(self: any, dt: number)
 		OwnColor = if me and me.Team == 0 then Wear.tint(me) else THEME.Ui.Text,
 		Allies = state.Allies,
 		AllyColor = if me and me.Team > 0 then THEME.Teams[me.Team] else THEME.Ui.Text,
+		Companions = companions(),
 	})
 end
 

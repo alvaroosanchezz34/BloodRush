@@ -44,14 +44,31 @@ local lines: { Line } = {} -- from top to bottom
 local NewsController = {
 	Priority = 51,
 	_top = TOP,
+	_reserved = 0, -- pixels over the first line that something else is using
 	_center = 0,
+	_width = 0,
 	_wasPlaying = false,
 }
 
 local function place()
+	local top = NewsController._top + NewsController._reserved
 	for index, line in lines do
-		line.Label.Position = UDim2.fromOffset(NewsController._center, NewsController._top + (index - 1) * LINE_HEIGHT)
+		line.Label.Position = UDim2.fromOffset(NewsController._center, top + (index - 1) * LINE_HEIGHT)
 	end
+end
+
+-- Leaves some room for something else over the lines (see Area). 0 gives it back.
+function NewsController.Reserve(self: any, height: number)
+	if height ~= self._reserved then
+		self._reserved = height
+		place()
+	end
+end
+
+-- The free part at the top of the screen while playing: its centre, where it begins and how
+-- wide it is.
+function NewsController.Area(self: any): (number, number, number)
+	return self._center, self._top, self._width
 end
 
 -- Where the first line goes. nil is the usual place.
@@ -67,6 +84,7 @@ function NewsController.SetSides(self: any, left: number, right: number)
 	local width = math.min(screen - left - right - 2 * SIDE_GAP, WIDTH)
 	local first = left + SIDE_GAP + width / 2
 	self._center = math.clamp(screen / 2, first, math.max(screen - right - SIDE_GAP - width / 2, first))
+	self._width = width
 	local letters = SIZES[#SIZES].Letters
 	for index = #SIZES, 1, -1 do
 		if width >= SIZES[index].Width then

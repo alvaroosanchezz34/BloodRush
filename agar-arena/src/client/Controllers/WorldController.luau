@@ -151,6 +151,12 @@ function WorldController.Find(_self: any, id: number): Cell?
 	return cells[id] or (if gone then gone.Cell else nil)
 end
 
+-- Whether somebody else is in the same group as the player (see PartyController).
+function WorldController.IsCompanion(self: any, contender: Contender): boolean
+	local me = self.Me
+	return me ~= nil and contender ~= me and me.Party > 0 and contender.Party == me.Party
+end
+
 -- True for the ids of the player's own cells.
 function WorldController.IsMine(self: any, id: number): boolean
 	return self.Me ~= nil and CellId.owner(id) == self.Me.Owner

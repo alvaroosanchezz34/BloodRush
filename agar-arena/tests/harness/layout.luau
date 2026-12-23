@@ -213,10 +213,18 @@ function layout.problems(client: any, root: any): { string }
 			areas[covered] = area
 		end
 	end
+	-- The messages that go away by themselves can be over anything. An invitation waits for an
+	-- answer: it can only hide a title.
+	local canvas = client.Player.PlayerGui.Hud.Canvas
+	local function canHide(below: any, above: any): boolean
+		local isTitle = below.Name == "Title" or below.Name == "Heading"
+		return above:IsDescendantOf(canvas.Toast) or (isTitle and above:IsDescendantOf(canvas.Invitation))
+	end
 	for index, a in solid do
 		for other = index + 1, #solid do
 			local b = solid[other]
 			local related = a.Instance:IsDescendantOf(b.Instance) or b.Instance:IsDescendantOf(a.Instance)
+			related = related or canHide(a.Instance, b.Instance)
 			-- What is inside of a scrolling frame can be hidden by its edges.
 			if areas[a] == areas[b] and not related and layout.overlap(a, b) then
 				local text = if b.Instance:IsA("TextLabel") then ` "{b.Instance.Text}"` else ""

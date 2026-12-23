@@ -66,18 +66,27 @@ local function feature(arena: Arena, first: Colony?)
 	end
 end
 
--- The other members of a team, and where each one is.
-local function alliesOf(arena: Arena, contender: RosterService.Contender): { { X: number, Z: number } }
-	local allies: { { X: number, Z: number } } = {}
-	if contender.Team > 0 then
+type Place = { X: number, Z: number }
+
+-- Where those who go with a player are: the ones of their team, and the ones of their group.
+local function friendsOf(arena: Arena, contender: RosterService.Contender): ({ Place }, { RankingCodec.Companion })
+	local allies: { Place }, companions: { RankingCodec.Companion } = {}, {}
+	local party = if arena.Ground.Rules.ShowsParty then contender.Party else 0
+	if contender.Team > 0 or party > 0 then
 		for owner, colony in arena.World.Colonies do
-			if colony.Team == contender.Team and owner ~= contender.Owner then
+			local other = RosterService.Contenders[owner]
+			if owner == contender.Owner then
+				continue
+			elseif party > 0 and other and other.Party == party then
+				local x, z = Body.center(colony)
+				table.insert(companions, { Owner = owner, X = x, Z = z })
+			elseif contender.Team > 0 and colony.Team == contender.Team then
 				local x, z = Body.center(colony)
 				table.insert(allies, { X = x, Z = z })
 			end
 		end
 	end
-	return allies
+	return allies, companions
 end
 
 -- Sends the ranking to everybody in an arena, or only to one of them.
@@ -100,6 +109,7 @@ local function send(arena: Arena, order: { Colony }, only: PlayerService.Session
 	for _, session in PlayerService.Sessions do
 		local contender = session.Contender
 		if session.Ready and contender.Arena == arena.Index and (only == nil or only == session) then
+			local allies, companions = friendsOf(arena, contender)
 			local ranking = RankingCodec.encode({
 				Place = placeOf[contender.Owner] or 0,
 				Total = #order,
@@ -107,7 +117,8 @@ local function send(arena: Arena, order: { Colony }, only: PlayerService.Session
 				KingX = kingX,
 				KingZ = kingZ,
 				Teams = teams,
-				Allies = alliesOf(arena, contender),
+				Allies = allies,
+				Companions = companions,
 				Top = top,
 			})
 			PlayerService:Tell(session, "Ranking", ranking)

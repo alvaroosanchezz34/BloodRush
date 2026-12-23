@@ -67,11 +67,12 @@ local CellViewController = {
 
 local function takeView(cell: WorldController.Cell): CellView.CellView
 	local used = table.remove(pool)
+	local isCompanion = WorldController:IsCompanion(cell.Contender)
 	if used then
-		used:Show(cell :: any)
+		used:Show(cell :: any, isCompanion)
 		return used
 	end
-	local view = CellView.new(cell :: any)
+	local view = CellView.new(cell :: any, isCompanion)
 	view:SetParent(folder)
 	return view
 end
@@ -98,8 +99,9 @@ end
 
 local function onContenderChanged(contender: WorldController.Contender)
 	for cell, view in viewOf do
-		if cell.Contender == contender then
-			view:Dress()
+		-- When it is the player who changes, the others can be or not be in their group.
+		if cell.Contender == contender or contender == WorldController.Me then
+			view:Dress(WorldController:IsCompanion(cell.Contender))
 		end
 	end
 end

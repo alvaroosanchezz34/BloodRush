@@ -27,6 +27,7 @@ local Remotes = Shared.Remotes
 
 local ArenaWorld = require(script.Parent.Parent.World.ArenaWorld)
 local PlayerService = require(script.Parent.PlayerService)
+local RosterService = require(script.Parent.RosterService)
 
 local NET = Config.Net
 local TICK_SECONDS = 1 / NET.TickRate
@@ -121,10 +122,28 @@ local function step(arena: Arena, tick: number)
 	SimulationService.Ticked:Fire(arena)
 end
 
+-- The cells of somebody of the same group. While they last, it is always the same one.
+local function companionOf(arena: Arena, contender: RosterService.Contender): ArenaWorld.Colony?
+	local companion: ArenaWorld.Colony? = nil
+	if contender.Party > 0 then
+		for owner, colony in arena.World.Colonies do
+			local other = RosterService.Contenders[owner]
+			if other and other.Party == contender.Party and (companion == nil or owner < companion.Owner) then
+				companion = colony
+			end
+		end
+	end
+	return companion
+end
+
 local function sendSnapshot(arena: Arena, session: PlayerService.Session)
 	local world, owner = arena.World, session.Contender.Owner
 	local colony = world.Colonies[owner]
-	local followed = colony or world.Colonies[session.Watching] or world.Colonies[arena.Featured]
+	-- Whoever is not playing watches somebody else.
+	local followed = colony
+		or companionOf(arena, session.Contender)
+		or world.Colonies[session.Watching]
+		or world.Colonies[arena.Featured]
 	table.clear(visible)
 	if followed then
 		local x, z, viewHeight = Sight.of(followed.Pieces)

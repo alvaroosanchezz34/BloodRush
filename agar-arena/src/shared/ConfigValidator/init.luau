@@ -150,6 +150,10 @@ local RULES: { Rule } = {
 	{ Path = "Quality.Automatic.FastFps", Min = 5, Max = 240 },
 	{ Path = "Quality.Automatic.FastSeconds", Min = 0.1, Max = 600 },
 
+	{ Path = "Party.MaxMembers", Min = 2, Max = 6, Integer = true }, -- six fit in its window
+	{ Path = "Party.InviteSeconds", Min = 5, Max = 300 },
+	{ Path = "Party.QuietSeconds", Min = 0, Max = 3600 },
+
 	{ Path = "Progress.AutosaveSeconds", Min = 30, Max = 3600 },
 	{ Path = "Progress.SoonSeconds", Min = 6, Max = 120 },
 	{ Path = "Progress.Attempts", Min = 1, Max = 10, Integer = true },

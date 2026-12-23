@@ -8,6 +8,7 @@
 	Other controllers can add windows (see Add). They are not built until they are opened.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -32,6 +33,7 @@ local WindowView = require(script.Parent.Parent.View.WindowView)
 local describeBonus = require(script.Parent.Parent.View.describeBonus)
 local describeMission = require(script.Parent.Parent.View.describeMission)
 local say = require(script.Parent.Parent.View.say)
+local PartyController = require(script.Parent.PartyController)
 local ProfileController = require(script.Parent.ProfileController)
 local RewardController = require(script.Parent.RewardController)
 local RoundController = require(script.Parent.RoundController)
@@ -119,6 +121,16 @@ local function noticeOf(): string
 	return describeBonus(profile, ProfileController:Now())
 end
 
+local function countFriends(): number
+	local count = 0
+	for _, player in Players:GetPlayers() do
+		if PartyController:IsFriend(player.UserId) then
+			count += 1
+		end
+	end
+	return count
+end
+
 local function showMenu()
 	local profile = ProfileController.Profile
 	local level, experience, needed = Levels.of(profile.Experience)
@@ -136,6 +148,8 @@ local function showMenu()
 		Watching = if watched then say("Watching", { name = watched }) else "",
 		Outfit = Choices.outfit(profile.Look, MenuController:Paint()),
 		Dots = dots,
+		Members = PartyController.Members,
+		Friends = countFriends(),
 	})
 end
 
@@ -290,6 +304,11 @@ function MenuController.Open(_self: any, name: string?)
 	refresh()
 end
 
+-- Whether the start screen is there, without any window.
+function MenuController.IsAtStart(_self: any): boolean
+	return screen == "Menu" and opened == nil
+end
+
 -- Adds the window that is opened with the button of that name.
 function MenuController.Add(_self: any, name: string, build: () -> Page)
 	builders[name] = build
@@ -385,6 +404,7 @@ function MenuController.Init(self: any)
 			ProfileController.RecordsChanged,
 			RoundController.Changed,
 			WorldController.CrowdsChanged,
+			PartyController.Changed,
 		} :: { any }
 	do
 		signal:Connect(redraw)

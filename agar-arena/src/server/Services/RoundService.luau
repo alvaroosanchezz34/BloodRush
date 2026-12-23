@@ -22,6 +22,7 @@ local Signal = require(Shared.Util.Signal)
 
 local ArenaWorld = require(script.Parent.Parent.World.ArenaWorld)
 local PlayerService = require(script.Parent.PlayerService)
+local RosterService = require(script.Parent.RosterService)
 local SimulationService = require(script.Parent.SimulationService)
 local SpawnService = require(script.Parent.SpawnService)
 
@@ -44,6 +45,7 @@ type Round = {
 	State: State,
 	Started: number, -- how many colonies there were at the most
 	Seconds: { [number]: number }, -- by owner, with cells during this round
+	Teams: { [number]: number }, -- by owner, with which one
 }
 
 export type Result = { Session: Session, Round: Levels.Round }
@@ -78,6 +80,7 @@ local function start(round: Round)
 	table.clear(arena.Pilots)
 	table.clear(arena.Out)
 	table.clear(round.Seconds)
+	table.clear(round.Teams)
 	arena.King, arena.Featured = 0, 0
 	round.Started = 0
 	change(round, "Playing", round.Rules.Seconds)
@@ -85,6 +88,7 @@ local function start(round: Round)
 	local closing = round.Rules.Closing
 	round.State.CloseTick = if closing then now + math.round(closing.AfterSeconds * TICK_RATE) else 0
 	arena.Ground.CloseTick = if closing then round.State.CloseTick else math.huge
+	RosterService:Deal(arena.Index)
 	tell(round)
 	SpawnService:Release(arena)
 	RoundService.Started:Fire(arena)
@@ -189,8 +193,9 @@ local function isDecided(round: Round): boolean
 end
 
 local function countSeconds(round: Round)
-	for owner in round.Arena.World.Colonies do
+	for owner, colony in round.Arena.World.Colonies do
 		round.Seconds[owner] = (round.Seconds[owner] or 0) + 1
+		round.Teams[owner] = colony.Team
 	end
 end
 
@@ -240,6 +245,16 @@ function RoundService.Judge(_self: any, arena: Arena): Levels.Round?
 	return { Place = place, Prize = round.Rules.Prizes[place] or 0 }
 end
 
+-- Whether a player can still go to another team: once they have played in this round, they
+-- would be choosing the one that is winning.
+function RoundService.CanChangeTeam(_self: any, session: Session): boolean
+	local arena, owner = SimulationService:Of(session), session.Contender.Owner
+	local round = rounds[arena.Index]
+	return session.Contender.Team > 0
+		and arena.World.Colonies[owner] == nil
+		and (round == nil or round.Seconds[owner] == nil)
+end
+
 -- Goes on to the next state at once. Only to test the game.
 function RoundService.Skip(_self: any, arena: Arena)
 	local round = rounds[arena.Index]
@@ -259,6 +274,7 @@ function RoundService.Init(_self: any)
 				State = { State = "Gathering", StartTick = 0, EndTick = 0, CloseTick = 0, Winner = 0 },
 				Started = 0,
 				Seconds = {},
+				Teams = {},
 			}
 		end
 	end
@@ -285,8 +301,11 @@ function RoundService.Init(_self: any)
 		end
 	end)
 	PlayerService.SessionEntered:Connect(function(session: Session)
-		local round = rounds[session.Contender.Arena]
+		local contender = session.Contender
+		local round = rounds[contender.Arena]
 		if round then
+			-- Whoever comes back goes on with the team with which they have already played.
+			RosterService:SetTeam(contender, round.Teams[contender.Owner] or contender.Team)
 			PlayerService:Tell(session, "Round", round.State)
 		end
 	end)

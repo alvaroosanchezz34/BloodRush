@@ -19,7 +19,11 @@ local FONTS = Config.Theme.Fonts
 local WIDTH = 540
 local ROW_HEIGHT = 50
 local VALUE_WIDTH = 128
-local QUALITIES = { "Automatic", "QualityLow", "QualityMedium", "QualityHigh" }
+-- The settings whose values have a name, from their first one.
+local NAMES: { [string]: { string } } = {
+	Quality = { "Automatic", "QualityLow", "QualityMedium", "QualityHigh" },
+	Invites = { "InvitesNobody", "InvitesFriends", "InvitesAnybody" },
+}
 
 export type Values = { [string]: number }
 
@@ -31,8 +35,8 @@ export type SettingsWindow = {
 local SettingsWindow = {}
 
 local function describe(name: string, value: number): string
-	if name == "Quality" then
-		return say(QUALITIES[value + 1])
+	if NAMES[name] then
+		return say(NAMES[name][value + 1])
 	elseif name == "Music" or name == "Effects" then
 		return `{value} %`
 	end

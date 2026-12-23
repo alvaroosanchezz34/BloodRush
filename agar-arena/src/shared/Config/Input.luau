@@ -8,6 +8,7 @@ return {
 	-- Any of these does the action.
 	Split = { Enum.KeyCode.Space, Enum.UserInputType.MouseButton1 } :: { EnumItem },
 	Throw = { Enum.KeyCode.W, Enum.KeyCode.E, Enum.UserInputType.MouseButton2 } :: { EnumItem },
+	AcceptInvitation = Enum.KeyCode.Y, -- to a group; the mouse is busy during a match
 
 	-- Touch: a joystick that appears under the finger anywhere on the screen.
 	Joystick = {

@@ -52,9 +52,9 @@ return function(test)
 		for user = 11, 20 do
 			data.Stores.BestMass1[tostring(user)] = 12000 - user
 		end
-		local engine, _, ana = start(
+		local engine, _, ana, beto, carla = start(
 			{ Wild = true, Data = data, Date = WEEKEND, Friends = { "1 2" }, Changes = PRODUCTS },
-			{ screens.client(screen, locale), {} }
+			{ screens.client(screen, locale), { Name = "MMMMMMMMMMMMMMMMMMMM" }, { Name = "WWWWWWWWWWWWWWWWWWWA" } }
 		)
 		engine:Run(6)
 		local root = canvas(ana)
@@ -78,6 +78,21 @@ return function(test)
 		open("Records", {})
 		open("Settings", {})
 		open("Help", {})
+
+		-- With company: a friend in the group and an invitation of somebody else.
+		open("Party", {})
+		local function partyOf(client: any): any
+			return client:Require("Client/Controllers/PartyController")
+		end
+		partyOf(ana):Invite(2)
+		engine:Run(0.3)
+		partyOf(beto):Answer(true)
+		partyOf(carla):Invite(1)
+		engine:Run(4) -- which includes telling that they are together
+		check.that(root.Invitation.Visible, "there is no invitation")
+		look(ana, "menu, with a group and an invitation", root)
+		open("Party", {})
+		partyOf(ana):Answer(false)
 
 		-- What is received.
 		local profile = ana:Require("Client/Controllers/ProfileController")

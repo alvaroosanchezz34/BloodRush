@@ -24,6 +24,7 @@ export type Contender = {
 	Name: string,
 	Arena: number, -- position in Config.Modes
 	Team: number, -- 0 when there are no teams
+	Party: number, -- of its group; 0 without any
 	Outfit: Outfit,
 }
 

@@ -90,6 +90,26 @@ local LIST: { [string]: { Figure.Shape } } = {
 		box(0, -0.3, 0.17, 0.17, 0, GOLD),
 		box(0, -0.3, 0.17, 0.17, 45, GOLD),
 	},
+	-- A cup with its handles.
+	Cup = join(mirror(disc(0.29, -0.2, 0.15, GOLD)), mirror(disc(0.29, -0.2, 0.08, INK, 2)), {
+		box(0, -0.25, 0.54, 0.36, 0, GOLD, 3),
+		disc(0, -0.09, 0.27, GOLD, 3),
+		box(0, 0.24, 0.13, 0.26, 0, GOLD, 3),
+		box(0, 0.4, 0.46, 0.14, 0, LIGHT, 4),
+		box(0, -0.17, 0.18, 0.18, 0, WHITE, 4),
+		box(0, -0.17, 0.18, 0.18, 45, WHITE, 4),
+	}),
+	-- Two cells that go together.
+	Friends = {
+		disc(-0.16, 0.07, 0.34, THEME.Ui.AccentStart:Lerp(INK, 0.4)),
+		disc(-0.16, 0.07, 0.29, THEME.Ui.AccentStart, 2),
+		disc(-0.16, 0.07, 0.11, THEME.Ui.AccentStart:Lerp(WHITE, 0.55), 3),
+		disc(0.25, -0.18, 0.24, THEME.Ui.AccentEnd:Lerp(INK, 0.4), 4),
+		disc(0.25, -0.18, 0.2, THEME.Ui.AccentEnd, 5),
+		disc(0.25, -0.18, 0.08, THEME.Ui.AccentEnd:Lerp(WHITE, 0.55), 6),
+		box(0.29, 0.29, 0.32, 0.1, 0, WHITE, 6),
+		box(0.29, 0.29, 0.1, 0.32, 0, WHITE, 6),
+	},
 	Settings = join(around(8, 0.33, box(0, 0, 0.15, 0.2, 0, LIGHT)), {
 		disc(0, 0, 0.31, LIGHT),
 		disc(0, 0, 0.13, INK, 2),

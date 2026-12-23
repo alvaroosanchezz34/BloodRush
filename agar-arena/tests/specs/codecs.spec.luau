@@ -302,6 +302,7 @@ return function(test)
 			KingZ = -333,
 			Teams = { 700.4, 0, 1234567 },
 			Allies = { { X = 1, Z = -2 }, { X = -RADIUS, Z = RADIUS } },
+			Companions = { { Owner = 65000, X = 12, Z = 300 }, { Owner = 3, X = RADIUS, Z = -1 } },
 			Top = {} :: { any },
 		}
 		for index = 1, Config.Contest.Ranking.Places do
@@ -319,6 +320,12 @@ return function(test)
 			check.near(ally.X, ranking.Allies[index].X, PLACE_ERROR)
 			check.near(ally.Z, ranking.Allies[index].Z, PLACE_ERROR)
 		end
+		check.equal(#decoded.Companions, 2)
+		for index, companion in decoded.Companions do
+			check.equal(companion.Owner, ranking.Companions[index].Owner)
+			check.near(companion.X, ranking.Companions[index].X, PLACE_ERROR)
+			check.near(companion.Z, ranking.Companions[index].Z, PLACE_ERROR)
+		end
 		check.equal(#decoded.Top, #ranking.Top)
 		for index, entry in decoded.Top do
 			check.equal(entry.Owner, ranking.Top[index].Owner)
@@ -332,9 +339,10 @@ return function(test)
 			KingZ = 0,
 			Teams = {},
 			Allies = {},
+			Companions = {},
 			Top = {},
 		}))
-		check.equal(#empty.Teams + #empty.Allies + #empty.Top, 0)
+		check.equal(#empty.Teams + #empty.Allies + #empty.Companions + #empty.Top, 0)
 	end)
 
 	test("whoever arrives receives the food and the crystals", function()

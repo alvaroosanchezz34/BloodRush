@@ -18,6 +18,7 @@ local CameraController = require(script.Parent.CameraController)
 local EventController = require(script.Parent.EventController)
 local FoodController = require(script.Parent.FoodController)
 local MenuController = require(script.Parent.MenuController)
+local PartyController = require(script.Parent.PartyController)
 local ProfileController = require(script.Parent.ProfileController)
 local RankingController = require(script.Parent.RankingController)
 local RewardController = require(script.Parent.RewardController)
@@ -31,6 +32,7 @@ local FULL_COMBO = 12 -- pellets in a row until their pitch stops rising
 local COMBO_SECONDS = 0.7
 local PRIZE_PITCHES = { 1, 1.12, 1.26, 1.5, 1.78 } -- by its rarity
 local CLOSING_PITCH = 0.75
+local INVITATION_LOUDNESS = 0.7
 
 type SoundInfo = {
 	Original: number,
@@ -187,6 +189,9 @@ function SoundController.Init(_self: any)
 	end)
 	RewardController.Revealed:Connect(function(rarity: number)
 		SoundController:Play("Prize", 1, PRIZE_PITCHES[rarity])
+	end)
+	PartyController.Invited:Connect(function()
+		SoundController:Play("Prize", INVITATION_LOUDNESS)
 	end)
 	Ui.Clicked:Connect(function()
 		SoundController:Play("Click")

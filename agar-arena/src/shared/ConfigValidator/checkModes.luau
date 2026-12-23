@@ -66,6 +66,7 @@ return function(config: any, check: Check)
 		number("Experience", 0, 10)
 		number("Teams", 0, #theme.Teams, true)
 		check(mode.Teams ~= 1, `Modes.{mode.Id}.Teams cannot be 1: nobody could absorb anybody`)
+		check(type(mode.ShowsParty) == "boolean", `Modes.{mode.Id}.ShowsParty must be true or false`)
 		if number("Radius", 100, config.Arena.Radius) and number("StartMass", cell.StartMass, cell.MaxMass) then
 			local startRadius = cell.RadiusScale * math.sqrt(mode.StartMass)
 			check(

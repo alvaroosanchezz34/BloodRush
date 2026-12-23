@@ -103,9 +103,10 @@ function RewardController.Continue(_self: any)
 	end
 end
 
--- Says something over the menu.
-function RewardController.Say(_self: any, message: string)
-	toast.Say(message)
+-- Says something over the menu: that something cannot be done or, with another colour,
+-- something else.
+function RewardController.Say(_self: any, message: string, color: Color3?)
+	toast.Say(message, color)
 end
 
 function RewardController.Init(self: any)

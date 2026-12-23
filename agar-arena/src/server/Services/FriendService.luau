@@ -1,13 +1,18 @@
 --!strict
 --[[
 	FriendService
-	How many friends of each player are in the same server: playing together gives more
-	experience (Config.Economy.Bonus).
+	Which players of the server are friends, and with how many people of theirs each one is
+	playing: their friends and the members of their group (see PartyService). Playing
+	together gives more experience (Config.Economy.Bonus).
+
+	WorldEvent "Friend", userId   to a player, for each friend who is in the server
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Log = require(ReplicatedStorage.Shared.Util.Log)
+local Shared = ReplicatedStorage.Shared
+local Log = require(Shared.Util.Log)
+local Signal = require(Shared.Util.Signal)
 
 local PlayerService = require(script.Parent.PlayerService)
 local ProgressService = require(script.Parent.ProgressService)
@@ -19,15 +24,27 @@ local friends: { [Session]: { [Session]: boolean } } = {}
 
 local FriendService = {
 	Priority = 47,
+	Met = Signal.new(), -- (session, other) two friends are in the server
 }
 
-local function apply(session: Session)
-	local count = 0
-	for _ in friends[session] do
-		count += 1
+function FriendService.Are(_self: any, session: Session, other: Session): boolean
+	local known = friends[session]
+	return known ~= nil and known[other] == true
+end
+
+-- Counts again the people with whom a player is playing.
+function FriendService.Count(self: any, session: Session)
+	local profile, party = ProgressService:Of(session), session.Contender.Party
+	if profile == nil then
+		return -- it is counted as soon as the profile arrives
 	end
-	local profile = ProgressService:Of(session)
-	if profile and profile.Friends ~= count then
+	local count = 0
+	for _, other in PlayerService.Sessions do
+		if other ~= session and (self:Are(session, other) or (party > 0 and other.Contender.Party == party)) then
+			count += 1
+		end
+	end
+	if profile.Friends ~= count then
 		profile:SetFriends(count)
 		ProgressService:Refresh(session)
 	end
@@ -46,12 +63,15 @@ local function meet(session: Session, other: Session)
 		log:warn("could not know whether two players are friends:", areFriends)
 	elseif areFriends and friends[session] and friends[other] then
 		friends[session][other], friends[other][session] = true, true
-		apply(session)
-		apply(other)
+		PlayerService:Tell(session, "Friend", userId)
+		PlayerService:Tell(other, "Friend", session.Player.UserId)
+		FriendService:Count(session)
+		FriendService:Count(other)
+		FriendService.Met:Fire(session, other)
 	end
 end
 
-function FriendService.Init(_self: any)
+function FriendService.Init(self: any)
 	PlayerService.SessionReady:Connect(function(session: Session)
 		friends[session] = {}
 		for other in friends do
@@ -66,15 +86,12 @@ function FriendService.Init(_self: any)
 		if known then
 			for other in known do
 				friends[other][session] = nil
-				apply(other)
+				self:Count(other)
 			end
 		end
 	end)
-	-- The profile may arrive after the friends.
 	ProgressService.Settled:Connect(function(session: Session)
-		if friends[session] then
-			apply(session)
-		end
+		self:Count(session)
 	end)
 end
 

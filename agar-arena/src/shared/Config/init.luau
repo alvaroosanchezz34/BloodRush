@@ -21,6 +21,7 @@ return Freeze.deep({
 	Hazards = require(script.Hazards),
 	Contest = require(script.Contest),
 	Bots = require(script.Bots),
+	Party = require(script.Party),
 	Net = require(script.Net),
 	Camera = require(script.Camera),
 	Input = require(script.Input),

@@ -14,7 +14,17 @@ local onWorldEvent = require(script.Parent.Parent.Netcode.onWorldEvent)
 local WorldController = require(script.Parent.WorldController)
 
 local function nothing(): RankingCodec.Ranking
-	return { Place = 0, Total = 0, King = 0, KingX = 0, KingZ = 0, Teams = {}, Allies = {}, Top = {} }
+	return {
+		Place = 0,
+		Total = 0,
+		King = 0,
+		KingX = 0,
+		KingZ = 0,
+		Teams = {},
+		Allies = {},
+		Companions = {},
+		Top = {},
+	}
 end
 
 local RankingController = {

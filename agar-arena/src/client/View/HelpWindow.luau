@@ -27,6 +27,12 @@ local LINES: { { Text: string, Draw: (parent: GuiObject, color: Color3) -> () } 
 	{ Text = "HelpWhirlpool", Draw = Pictures.whirlpool },
 	{ Text = "HelpKing", Draw = Pictures.crown },
 	{ Text = "HelpWild", Draw = Pictures.wild },
+	{
+		Text = "HelpGroup",
+		Draw = function(parent: GuiObject)
+			Pictures.icon(parent, "Friends")
+		end,
+	},
 	{ Text = "HelpLooks", Draw = Pictures.dressed },
 }
 

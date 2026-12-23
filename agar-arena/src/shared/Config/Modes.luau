@@ -44,6 +44,7 @@ export type Mode = {
 	Decay: number, -- times the usual loss of mass of the big ones
 	Experience: number, -- times the usual one
 	Ranked: boolean, -- whether it counts for the biggest cells ever
+	ShowsParty: boolean, -- the members of a group see on the map where the others are
 	Teams: number, -- 0: everybody for themselves
 	Round: Round?, -- nil: it never ends
 }
@@ -64,6 +65,7 @@ local LIST: { Mode } = {
 		Decay = 1,
 		Experience = 1,
 		Ranked = true,
+		ShowsParty = true,
 		Teams = 0,
 		Round = nil,
 	},
@@ -82,6 +84,7 @@ local LIST: { Mode } = {
 		Decay = 1,
 		Experience = 1,
 		Ranked = false,
+		ShowsParty = true,
 		Teams = 3,
 		Round = {
 			Seconds = 360,
@@ -108,6 +111,7 @@ local LIST: { Mode } = {
 		Decay = 1,
 		Experience = 1,
 		Ranked = false,
+		ShowsParty = false, -- knowing where a friend is decides too much when nobody comes back
 		Teams = 0,
 		Round = {
 			Seconds = 200,
@@ -134,6 +138,7 @@ local LIST: { Mode } = {
 		Decay = 8,
 		Experience = 1.5, -- nobody gets as big as in the others
 		Ranked = false,
+		ShowsParty = true,
 		Teams = 0,
 		Round = nil,
 	},

@@ -371,6 +371,21 @@ local function installHooks()
 		return current.Friends[`{one} {other}`] == true
 	end)
 
+	roblox.implementMethod("Player", "GetJoinData", function(player: any)
+		assert(machineOf(player).Kind == "server", "GetJoinData was called on a client")
+		return { ReferredByPlayerId = current._clients[player].Referrer }
+	end)
+	roblox.implementMethod("SocialService", "CanSendGameInviteAsync", function(service: any, player: any)
+		wait(WEB_SECONDS)
+		assert(machineOf(service).Player == player, "a client can only ask about its own player")
+		return machineOf(service).CanInvite
+	end)
+	roblox.implementMethod("SocialService", "PromptGameInvite", function(service: any, player: any)
+		local client = machineOf(service)
+		assert(client.Player == player, "a client can only ask its own player")
+		client.Calls += 1
+	end)
+
 	roblox.implementProperty("MarketplaceService", "ProcessReceipt", function(service: any)
 		return machineOf(service)._processReceipt
 	end, function(service: any, callback: any)
@@ -406,6 +421,10 @@ local function installHooks()
 		local client = machineOf(service)
 		client.CoreCalls += 1
 		assert(client.CoreCalls > 2, `SetCore: {name} has not been registered by the CoreScripts`)
+	end)
+	roblox.implementMethod("StarterGui", "GetCore", function(service: any, name: string)
+		assert(name == "GetBlockedUserIds", `GetCore: {name} has not been registered by the CoreScripts`)
+		return machineOf(service).Blocked
 	end)
 	roblox.implementMethod(
 		"TweenService",
@@ -949,6 +968,11 @@ export type ClientOptions = {
 	Locale: string?, -- for the games
 	MenuLocale: string?, -- for the menus of Roblox; the same if nothing is said
 	UserId: number?, -- to come back as somebody who was here before
+	Party: string?, -- of Roblox
+	Follows: number?, -- the user whom they have joined
+	Referrer: number?, -- the user who invited them
+	Blocked: { number }?, -- users
+	CanInvite: boolean?, -- false: Roblox does not let them send invitations
 }
 
 function Engine._newPlayer(_self: any, machine: any, name: string, userId: number): any
@@ -958,6 +982,28 @@ function Engine._newPlayer(_self: any, machine: any, name: string, userId: numbe
 	player.UserId = userId
 	player.Parent = machine.Game:GetService("Players")
 	return player
+end
+
+-- What happens to a player of the server arrives at another client a little later.
+function Engine._replicate(self: any, client: any, change: () -> ())
+	self:Schedule(client.Ping / 2, function()
+		if client.Connected then
+			change()
+		end
+	end)
+end
+
+function Engine._showPlayer(self: any, client: any, name: string, userId: number)
+	self:_replicate(client, function()
+		local other = self:_newPlayer(client, name, userId)
+		signalOf(other.Parent, "PlayerAdded"):Fire(other)
+	end)
+end
+
+-- Puts the player of a client in a party of Roblox; "" is none.
+function Engine.SetParty(self: any, client: any, party: string)
+	client.ServerPlayer.PartyId = party
+	signalOf(client.ServerPlayer, "PartyId changed"):Fire()
 end
 
 function Engine.Join(self: any, options: ClientOptions?): any
@@ -974,6 +1020,10 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client.Notch = settings.Notch or roblox.Vector2.zero
 	client.CoreCalls = 0
 	client.Prompts = {} -- products that the player has been asked to pay
+	client.Calls = 0 -- how many times the window to invite friends has been opened
+	client.Referrer = settings.Referrer
+	client.CanInvite = settings.CanInvite ~= false
+	client.Blocked = settings.Blocked or {}
 	-- Of its own, because the server does not always go through its players in the same order.
 	client._luck = branch(self._luck)
 	client.Traffic = {
@@ -1002,8 +1052,15 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	game:GetService("LocalizationService").RobloxLocaleId = settings.MenuLocale or player.LocaleId
 	client:SetTouch(settings.Touch == true)
 
+	for _, other in self._clients do
+		self:_showPlayer(client, other.Player.Name, other.Player.UserId)
+		self:_showPlayer(other, name, userId)
+	end
 	client.ServerPlayer = self:_newPlayer(self.Server, name, userId)
 	self._clients[client.ServerPlayer] = client
+	-- These two are not replicated: a client that asks for them gets an error.
+	client.ServerPlayer.PartyId = settings.Party or ""
+	client.ServerPlayer.FollowUserId = settings.Follows or 0
 	signalOf(self.Server.Game:GetService("Players"), "PlayerAdded"):Fire(client.ServerPlayer)
 
 	client:_runScripts(scripts, "LocalScript")
@@ -1070,6 +1127,14 @@ function Engine.Leave(self: any, client: any)
 	client.ServerPlayer.Parent = nil
 	client.Connected = false
 	self._clients[client.ServerPlayer] = nil
+	for _, other in self._clients do
+		self:_replicate(other, function()
+			local players = other.Game:GetService("Players")
+			local player = players:GetPlayerByUserId(client.Player.UserId)
+			signalOf(players, "PlayerRemoving"):Fire(player)
+			player.Parent = nil
+		end)
+	end
 end
 
 return Engine
