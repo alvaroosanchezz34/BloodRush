@@ -242,6 +242,12 @@ return function(test)
 			describe(Economy.finishLife(profile, huge, NOW + WEEK).Won),
 			"BronzeChest 1, GoldChest 1, SilverChest 1"
 		)
+		-- While nobody knows what they already had, nothing is given. It is not lost.
+		local unknown = player()
+		unknown.Known = false
+		check.equal(#Economy.finishLife(unknown, huge, NOW).Won, 0, "without knowing")
+		unknown.Known = true
+		check.equal(#Economy.finishLife(unknown, life(50), NOW).Won, #goals, "once it is known")
 	end)
 
 	test("nothing counts for the cup in a private server", function()
@@ -444,8 +450,14 @@ return function(test)
 		engine:Run(1)
 		check.between(marks(data, 0)["1"], 450, 600, "after leaving in the middle of a life")
 		data.Failures = 3
-		check.equal(engine:Close(), true, "it finished in time")
+		check.equal(engine:Close(true), true, "it finished in time")
 		check.between(marks(data, 0)["2"], 450, 600, "after the server has closed")
+
+		-- What another server could not send is sent from this one, as soon as they arrive.
+		data.Stores[CUP.StoreName .. "_" .. play.WEEK % CUP.Lists + 1] = {}
+		local other = start({ Data = data, Studio = false }, { { UserId = 2 } })
+		other:Run(3)
+		check.between(marks(data, 0)["2"], 450, 600, "in the next visit")
 	end)
 
 	test("when the week is over everybody who is in the list gets their prize, once", function()
@@ -555,11 +567,14 @@ return function(test)
 		for index = 1, CUP.Lists do
 			data.Broken[`{CUP.StoreName}_{index}`] = true
 		end
-		local engine, _, ana = start({ Data = data, Studio = false }, { {} })
+		local engine, server, ana = start({ Data = data, Studio = false }, { {} })
 		engine:Run(60)
 		check.equal(profileOf(ana).Saved, true)
 		check.equal(cupOf(ana).State.Available, false)
-		check.equal(cupOf(ana):Place(), nil)
+		finish(server, ana, 400)
+		engine:Run(1)
+		check.equal(cupOf(ana):Points(), 400)
+		check.equal(cupOf(ana):Place(), nil, "nobody knows how the others are doing")
 		check.equal(profileOf(ana).Stock.GoldChest, nil)
 		data.Broken = {}
 		engine:Run(2 * CUP.RefreshSeconds)
@@ -571,22 +586,36 @@ return function(test)
 		data.Failures = 1e9
 		engine:Run(3 * CUP.RefreshSeconds)
 		check.equal(cupOf(ana).State.Available, true)
-		check.equal(#cupOf(ana).State.List, 1)
+		check.equal(#cupOf(ana).State.List, 2)
+	end)
+
+	test("the list of a week that is over is not shown as if it were the one of this week", function()
+		local data = newData({ 1 })
+		play.fillCup(data, 0, { [50] = 600, [51] = 300 })
+		local engine, _, ana = start({ Data = data, Studio = false, Date = MONDAY - 20 }, { {} })
+		engine:Run(5)
+		check.equal(#cupOf(ana):List(), 2)
+		data.Failures = 1e9 -- it takes half a minute to give up
+		engine:Run(20)
+		check.equal(cupOf(ana).State.Week, play.WEEK)
+		check.equal(#cupOf(ana):List(), 0)
 	end)
 
 	test("nobody is paid while their progress cannot be read", function()
 		local data = newData({ 1 })
 		play.fillCup(data, -1, { [1] = 900 })
-		data.Failures = 1e9
+		data.Broken.Progress1 = true
 		local engine, _, ana = start({ Data = data, Studio = false }, { {} })
-		engine:Run(40)
+		engine:Run(45)
+		check.equal(cupOf(ana).State.Winners[1].UserId, 1, "the list has been read")
 		check.equal(profileOf(ana).Saved, false)
-		data.Failures = 0
-		engine:Run(1)
 		check.equal(profileOf(ana).Stock.GoldChest, nil, "it is not known whether they already have it")
+		data.Broken.Progress1 = nil
 		local other, _, again = start({ Data = data, Studio = false }, { {} })
 		other:Run(5)
 		check.equal(profileOf(again).Stock.GoldChest, 3)
+		other:Run(10)
+		check.equal(data.Stores.Progress1.player_1.Stock.GoldChest, 3, "it is saved at once")
 	end)
 
 	test("in a private server nothing goes to the lists, but the prizes can be collected", function()
@@ -652,14 +681,18 @@ return function(test)
 		check.equal(profileOf(cheater).Owned.Trophy, nil)
 	end)
 
-	test("the lists are read only from time to time", function()
+	test("the lists are read only from time to time, and told only when they change", function()
 		local data = newData({ 1 })
-		local engine = start({ Data = data, Studio = false }, { { Fps = 10 } })
+		local engine, _, ana = start({ Data = data, Studio = false }, { { Fps = 10 } })
 		engine:Run(10)
-		local before = data.Requests
+		local before, told = data.Requests, 0
+		cupOf(ana).Changed:Connect(function()
+			told += 1
+		end)
 		engine:Run(5 * CUP.RefreshSeconds)
 		local records = 5 * CUP.RefreshSeconds / Config.Progress.Records.RefreshSeconds
 		check.between(data.Requests - before, 5 + math.floor(records), 6 + math.ceil(records), "requests")
+		check.equal(told, 0, "messages with the same list")
 	end)
 
 	test("absorbing the same player again and again stops counting, and those of the group never do", function()
@@ -667,12 +700,14 @@ return function(test)
 		local engine, server, ana, beto, carla = start({ Data = data, Studio = false }, { {}, {}, {} })
 		engine:Run(1)
 		play.join(engine, ana, beto, carla)
+		-- The victim always wears the crown when they are absorbed.
 		local function absorb(victim: any)
 			if play.serverWorld(server).Colonies[play.contender(server, victim).Owner] == nil then
 				play.join(engine, victim)
 			end
 			play.put(server, ana, { 0, 0, 2000 })
 			play.put(server, victim, { 2, 0, 50 })
+			play.arena(server).King = play.contender(server, victim).Owner
 			engine:Run(0.3)
 			check.equal(play.serverWorld(server).Colonies[play.contender(server, victim).Owner], nil, "absorbed")
 		end
@@ -681,6 +716,7 @@ return function(test)
 		end
 		absorb(carla)
 		check.equal(play.colony(server, ana).Players, Config.Contest.SamePlayer + 1)
+		check.equal(play.colony(server, ana).Dethroned, Config.Contest.SamePlayer + 1)
 
 		local group = ana:Require("Client/Controllers/PartyController")
 		group:Invite(3)
@@ -690,6 +726,7 @@ return function(test)
 		check.equal(#group.Members, 2)
 		absorb(carla)
 		check.equal(play.colony(server, ana).Players, Config.Contest.SamePlayer + 1, "somebody of the group")
+		check.equal(play.colony(server, ana).Dethroned, Config.Contest.SamePlayer + 1, "a king of the group")
 		checkQuiet(engine)
 	end)
 

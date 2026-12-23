@@ -119,6 +119,7 @@ function EconomyService.Init(_self: any)
 			-- First what there is now, so that the client shows the prize over it.
 			ProgressService:Refresh(session)
 			PlayerService:Tell(session, "Reward", { Source = name, Won = won })
+			ProgressService.Traded:Fire(session, name, (...))
 		else
 			PlayerService:Tell(session, "Refused", { Source = name, Reason = reason })
 		end

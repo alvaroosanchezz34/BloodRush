@@ -186,6 +186,7 @@ function Engine.newData(): any
 		Broken = {} :: { [string]: boolean }, -- the stores whose requests always fail, by name
 		Requests = 0,
 		Stores = {},
+		Events = {}, -- what the analytics have been told; they fail with Broken.Analytics
 	}
 end
 
@@ -379,6 +380,28 @@ local function installHooks()
 		assert(machineOf(player).Kind == "server", "GetJoinData was called on a client")
 		return { ReferredByPlayerId = current._clients[player].Referrer }
 	end)
+	-- What has been told to the analytics of Roblox, in data.Events. Like the real one, it
+	-- only takes it from the server of a published game.
+	for method, names in
+		{
+			LogCustomEvent = { "Name", "Value", "Fields" },
+			LogEconomyEvent = { "Flow", "Currency", "Amount", "Balance", "Type", "Item" },
+			LogOnboardingFunnelStepEvent = { "Step", "Name" },
+		}
+	do
+		roblox.implementMethod("AnalyticsService", method, function(service: any, player: any, ...: any)
+			local machine = machineOf(service)
+			assert(machine.Kind == "server" and not current.Studio, `{method} is only for a published game`)
+			assert(typeof(player) == "Instance" and player.ClassName == "Player", `{method} needs a player`)
+			assert(not current.Data.Broken.Analytics, "the analytics do not answer")
+			local event: any = { Method = method, UserId = player.UserId }
+			for index, name in names do
+				event[name] = (select(index, ...))
+			end
+			table.insert(current.Data.Events, event)
+		end)
+	end
+
 	roblox.implementMethod("SocialService", "CanSendGameInviteAsync", function(service: any, player: any)
 		wait(WEB_SECONDS)
 		assert(machineOf(service).Player == player, "a client can only ask about its own player")
@@ -1107,8 +1130,9 @@ function Engine.Pay(self: any, client: any, product: number, purchase: string?):
 end
 
 -- Closes the server as Roblox does: it can finish what it has to do and then stops, with
--- everybody out. Returns whether it finished in time.
-function Engine.Close(self: any): boolean
+-- everybody out. Nobody says whether they leave before or after that: with `theyStay`, it is
+-- after. Returns whether it finished in time.
+function Engine.Close(self: any, theyStay: boolean?): boolean
 	local server, pending = self.Server, 0
 	for _, callback in server._closing do
 		pending += 1
@@ -1118,7 +1142,7 @@ function Engine.Close(self: any): boolean
 		end)
 	end
 	for _, client in self.Clients do
-		if client.Connected then
+		if client.Connected and not theyStay then
 			self:Leave(client)
 		end
 	end

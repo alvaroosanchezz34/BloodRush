@@ -26,6 +26,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Choices = require(Shared.Progress.Choices)
 local RateLimiter = require(Shared.Util.RateLimiter)
+local Signal = require(Shared.Util.Signal)
 local Remotes = Shared.Remotes
 
 local FriendService = require(script.Parent.FriendService)
@@ -70,6 +71,7 @@ local avoided: { [Session]: string } = {}
 
 local PartyService = {
 	Priority = 48,
+	Joined = Signal.new(), -- (session, members) somebody has got into a group that has that many
 }
 
 local function partyOf(session: Session): Party?
@@ -168,6 +170,7 @@ local function join(session: Session, host: Session): boolean
 		FriendService:Count(member)
 	end
 	tell(joined, session, host.Contender.Arena)
+	PartyService.Joined:Fire(session, #joined.Members)
 	return true
 end
 

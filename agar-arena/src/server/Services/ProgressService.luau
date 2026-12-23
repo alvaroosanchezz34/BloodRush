@@ -60,6 +60,9 @@ local ProgressService = {
 	Priority = 15,
 	LifeAdded = Signal.new(), -- (session, life) it is already in the profile
 	Settled = Signal.new(), -- (session) their profile is known and up to date
+	-- (session, source, item) something else has changed it: a request (see EconomyService) or
+	-- a prize. The item is the chest or, for the cup, the place.
+	Traded = Signal.new(),
 	Closing = Signal.new(), -- the server is about to close: whatever is not saved has to be
 }
 
@@ -96,6 +99,7 @@ function ProgressService.Reward(_self: any, session: Session, reward: Reward)
 	if entry then
 		table.insert(entry.Rewards, reward)
 		refresh(session)
+		ProgressService.Traded:Fire(session, reward.Source, reward.Place)
 	end
 end
 

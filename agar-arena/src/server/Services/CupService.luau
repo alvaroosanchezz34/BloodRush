@@ -125,7 +125,7 @@ end
 local function note(session: Session)
 	local profile, userId = ProgressService:Of(session), session.Player.UserId
 	-- The players of a local test in Studio have negative numbers and no name to show.
-	if profile == nil or userId < 1 or PlayerService:IsPrivate() then
+	if profile == nil or userId < 1 then
 		return
 	end
 	local week = Choices.term(profile:View(), "Week", os.time())

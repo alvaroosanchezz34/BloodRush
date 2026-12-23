@@ -132,6 +132,13 @@ return function(test)
 		check.equal(#canvas(beto).Menu.Party.Texts.Members:GetChildren(), 2, "cells on the button")
 		check.equal(canvas(beto).Menu.Teams.Texts.Players.Text, "Your group: 2")
 		check.equal(canvas(carla).Menu.Teams.Texts.Players.Visible, false, "nobody is playing")
+		-- While nothing changes, nothing is told.
+		local changes = 0
+		partyOf(beto).Changed:Connect(function()
+			changes += 1
+		end)
+		engine:Run(5)
+		check.equal(changes, 0, "messages about the group")
 
 		-- The window tells where each one is.
 		check.equal(row(window, "Beto"), nil, "Beto is not to be invited any more")
@@ -238,8 +245,15 @@ return function(test)
 		check.equal(banner.Visible, false, "asked again at once")
 		check.equal(told[2], NO)
 		engine:Run(180)
+		local changes = 0
+		local connection = partyOf(ana).Changed:Connect(function()
+			changes += 1
+		end)
+		partyOf(ana):Invite(2)
 		partyOf(ana):Invite(2)
 		engine:Run(0.3)
+		connection:Disconnect()
+		check.equal(changes, 1, "asked twice")
 		check.equal(banner.Visible, true, "asked again after a while")
 
 		-- Nobody answers: it goes away.
@@ -323,6 +337,23 @@ return function(test)
 		engine:Run(0.3)
 		check.equal(banner.Visible, false)
 		check.equal(groups(server, ana, carla, dani), "1 0 1")
+
+		-- What was waiting when somebody gets into a group is forgotten: a modified client
+		-- cannot accept it later.
+		partyOf(ana):Leave()
+		engine:Run(1)
+		partyOf(carla):Invite(2) -- who is not here any more
+		partyOf(dani):Invite(3)
+		partyOf(ana):Invite(3)
+		engine:Run(0.3)
+		partyOf(carla):Answer(true)
+		engine:Run(0.3)
+		check.equal(group(carla), "Dani Carla")
+		carla.Game:GetService("ReplicatedStorage").Shared.Remotes.Party:FireServer("Accept", 1)
+		engine:Run(0.3)
+		check.equal(group(carla), "Dani Carla")
+		partyOf(carla):Leave()
+		engine:Run(60)
 
 		-- Whoever invites the player and leaves just before the answer arrives.
 		local told = listen(carla)
@@ -476,6 +507,7 @@ return function(test)
 	test("a modified client gets nothing by asking for strange things", function()
 		local engine, server, ana, beto = start({}, { { Name = "Ana" }, { Name = "Beto" } })
 		local remote = ana.Game:GetService("ReplicatedStorage").Shared.Remotes.Party
+		local toldAna, toldBeto = listen(ana), listen(beto)
 		for _, message in
 			{
 				{},
@@ -498,7 +530,16 @@ return function(test)
 		end
 		check.equal(groups(server, ana, beto), "0 0")
 		check.equal(partyOf(beto):Invitation(), nil)
+		check.equal(#toldBeto, 0, "what Beto has been told")
 		-- Nor by asking a lot.
+		engine:Run(10)
+		table.clear(toldAna)
+		for _ = 1, 200 do
+			remote:FireServer("Invite", 99)
+		end
+		engine:Run(1)
+		check.between(#toldAna, 1, 10, "answers")
+		engine:Run(10)
 		local told = 0
 		partyOf(beto).Changed:Connect(function()
 			told += 1

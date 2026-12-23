@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Log = require(Shared.Util.Log)
 local RateLimiter = require(Shared.Util.RateLimiter)
+local Signal = require(Shared.Util.Signal)
 local Remotes = Shared.Remotes
 
 local InputBuffer = require(script.Parent.Parent.World.InputBuffer)
@@ -33,6 +34,7 @@ local requestLimiter = RateLimiter.new(LIMIT.Rate, LIMIT.Burst)
 
 local SpawnService = {
 	Priority = 30,
+	Spawned = Signal.new(), -- (session) they have a cell in the arena
 }
 
 local function spawn(arena: Arena, session: Session)
@@ -43,6 +45,7 @@ local function spawn(arena: Arena, session: Session)
 	session.Inputs, session.Waiting = inputs, false
 	arena.Pilots[contender.Owner] = inputs :: any
 	log:info(string.format("%s spawned at (%.0f, %.0f)", session.Player.Name, place.X, place.Z))
+	SpawnService.Spawned:Fire(session)
 end
 
 -- Gives the player a new cell in a safe place, now or when it is possible. Does nothing if
