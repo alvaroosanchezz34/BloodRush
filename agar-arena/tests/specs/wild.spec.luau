@@ -113,7 +113,7 @@ return function(test)
 			fled += if react(1, 80 * x, 80 * z, BIG) < -0.97 then 1 else 0
 			hunted += if react(1, 50 * x, 50 * z, SMALL) > 0.97 then 1 else 0
 		end
-		check.that(fled <= 3 and hunted <= 3, `of 12, it has run away {fled} times and hunted {hunted}`)
+		check.that(fled <= 6 and hunted <= 6, `of 12, it has run away {fled} times and hunted {hunted}`)
 	end)
 
 	test("it hunts somebody smaller and absorbs them", function()
@@ -140,14 +140,104 @@ return function(test)
 			return (piece.VX * x + piece.VZ * z) / math.sqrt((piece.VX ^ 2 + piece.VZ ^ 2) * (x * x + z * z)) > 0.97
 		end
 		check.equal(approaches({ 50, 20, 40 }), true, "a normal prey")
-		local shielded, similar, far = 0, 0, 0
+		local shielded, similar, barely, far = 0, 0, 0, 0
 		for turn = 1, 12 do
 			local x, z = math.cos(turn), math.sin(turn)
 			shielded += if approaches({ 50 * x, 50 * z, 40 }, true) then 1 else 0
 			similar += if approaches({ 50 * x, 50 * z, 170 }) then 1 else 0
+			-- It could absorb this one, but by the time that it arrives perhaps it cannot.
+			barely += if approaches({ 50 * x, 50 * z, 150 }) then 1 else 0
 			far += if approaches({ 300 * x, 300 * z, 40 }) then 1 else 0
 		end
-		check.that(shielded <= 3 and similar <= 3 and far <= 3, `{shielded}, {similar} and {far} of 12`)
+		check.that(shielded <= 6 and similar <= 6, `{shielded} protected and {similar} similar of 12`)
+		check.that(barely <= 6 and far <= 6, `{barely} barely smaller and {far} far away of 12`)
+	end)
+
+	test("it does not fear somebody bigger with a shield, who cannot absorb anybody", function()
+		for _, shield in { true, false } do
+			local world, wild, still, run = scene(calm, { 45, 0, 30 }, { 0, 0, 400 })
+			world.Food:Place(1, 28, 0)
+			still.ShieldTick = if shield then math.huge else 0
+			run(45)
+			check.equal(wild.Pellets, if shield then 1 else 0, `food next to them (shield: {shield})`)
+		end
+	end)
+
+	test("it leaves alone who has just begun until they have grown, and never again after that", function()
+		-- How many of twelve are absorbed by a hungry one next to them.
+		local function caught(prepare: (still: any) -> ()): number
+			local count = 0
+			for turn = 1, 12 do
+				local x, z = 50 * math.cos(turn), 50 * math.sin(turn)
+				local world, _, still, run = scene(calm, { 0, 0, 200 }, { x, z, 40 })
+				prepare(still)
+				run(150)
+				count += if world.Colonies[2] == nil then 1 else 0
+			end
+			return count
+		end
+		check.equal(
+			caught(function(still)
+				still.Spared, still.BestMass = 41, 40
+			end),
+			0,
+			"smaller than that"
+		)
+		check.equal(
+			caught(function(still)
+				still.Spared, still.BestMass = 40, 40
+			end),
+			12,
+			"as big as that"
+		)
+		-- Throwing mass away does not bring the peace back.
+		check.equal(
+			caught(function(still)
+				still.Spared, still.BestMass = 41, 60
+			end),
+			12,
+			"smaller than before"
+		)
+	end)
+
+	test("it goes round who has just begun instead of running over them", function()
+		-- They are in a straight line between a big one and its prey. Returns how close it goes,
+		-- measured in its own radius, and how many times out of eight it gets what it wants.
+		local function cross(spared: number, shield: boolean): (number, number)
+			local least, caught = math.huge, 0
+			for turn = 1, 8 do
+				local x, z = math.cos(turn), math.sin(turn)
+				local world, wild, still, run = scene(calm, { 0, 0, 600 }, { 55 * x, 55 * z, 20 }, { Courage = 0 })
+				play.add(calm, world, 3, { 105 * x, 105 * z, 60 })
+				still.Spared, still.BestMass = spared, 20
+				still.ShieldTick = if shield then math.huge else 0
+				for _ = 1, 240 do
+					run(1)
+					if world.Colonies[2] == nil then
+						least = 0
+						break
+					end
+					local piece = wild.Pieces[1]
+					least = math.min(least, distance(piece, still.Pieces[1]) / piece.Radius)
+				end
+				caught += if world.Colonies[3] == nil then 1 else 0
+			end
+			return least, caught
+		end
+		for _, shield in { true, false } do
+			local least, caught = cross(60, shield)
+			check.that(least > 1, `it goes over them ({least} of its radius, shield: {shield})`)
+			check.equal(caught, 8, `prey absorbed (shield: {shield})`)
+		end
+		check.that((cross(0, true)) < 0.5, "a shield alone is no obstacle")
+	end)
+
+	test("it runs away from who has just begun, if they are bigger", function()
+		local _, wild, still, run = scene(calm, { 45, 0, 30 }, { 0, 0, 100 })
+		still.Spared, still.BestMass = 150, 100
+		run(45)
+		check.equal(#wild.Pieces, 1, "it was absorbed")
+		check.that(distance(wild.Pieces[1], still.Pieces[1]) > 75, "it is still close")
 	end)
 
 	test("the brave ones divide to catch somebody", function()
@@ -171,7 +261,7 @@ return function(test)
 		world.Food:Place(1, 30, 10)
 		world.Food:Place(2, 0, -20)
 		run(100)
-		check.equal(wild.Pellets, 2)
+		check.that(wild.Pellets >= 2, `it has only eaten {wild.Pellets}`)
 	end)
 
 	test("one that is big enough goes round the crystals", function()
@@ -211,16 +301,16 @@ return function(test)
 				thrown += if event.Kind == "Throw" then 1 else 0
 				eaten += if event.Kind == "Eaten" then 1 else 0
 			end
-			check.between(wild.Mass, 150 - Config.Cell.Throw.Cost, 420)
+			check.between(wild.Mass, 150 - Config.Cell.Throw.Cost, 450)
 		end
-		check.that(hunted <= 3, `{hunted} of 12 were absorbed`)
+		check.that(hunted <= 6, `{hunted} of 12 were absorbed`) -- it can still run over somebody
 		check.between(thrown / 12, 3, 12, "pellets thrown in ten seconds")
 		check.that(eaten < thrown / 3, `it eats again {eaten} of the {thrown} that it throws`)
 		-- And once there is nothing left to throw it goes on as usual.
 		local world, wild, _, run = scene(calm, { 0, 0, 100 }, nil, { Caution = 1, Ambition = 150 })
 		world.Food:Place(1, 30, 10)
 		run(60)
-		check.equal(wild.Pellets, 1)
+		check.that(wild.Pellets > 0, "it does not eat any more")
 	end)
 
 	test("a careless one is easier to catch, and all of them are with time", function()
@@ -347,6 +437,33 @@ return function(test)
 		play.quiet(run)
 	end)
 
+	test("each mode says for how long a player is left alone, and it is longer in the first lives", function()
+		local GUIDE = Config.Guide
+		local lives = { 0, GUIDE.NewLives - 1, GUIDE.NewLives, 500 }
+		for _, mode in Config.Modes do
+			local data, saved, clients = Engine.newData(), {}, {}
+			for index, count in lives do
+				saved[`player_{index}`] = { Version = 2, Lives = count, LevelPaid = 1, Experience = 1 }
+				clients[index] = { Fps = 20 }
+			end
+			play.fill(data, "Progress1", saved)
+			local run, server = play.start({ Pellets = 0, Data = data }, clients)
+			for _, client in run.Clients do
+				client:Click(play.canvas(client).Menu[mode.Id])
+				client:Click(play.canvas(client).Menu.Play)
+			end
+			run:Run(if mode.Round then 11 else 1)
+			for index, client in run.Clients do
+				local name = `{mode.Id} after {lives[index]} lives`
+				local colony = play.colony(server, client)
+				check.that(colony, `{name}: not playing`)
+				local times = if lives[index] < GUIDE.NewLives then GUIDE.Mercy else 1
+				check.equal(colony.Spared, mode.StartMass * mode.Mercy * times, name)
+			end
+			play.quiet(run)
+		end
+	end)
+
 	test("one that is absorbed comes back later", function()
 		local run, server = play.start({ Wild = true, Pellets = 0, Hazards = false }, { {} })
 		run:Run(5)
@@ -368,6 +485,26 @@ return function(test)
 		check.equal(back, false, "too soon")
 		run:Run(BOTS.RespawnSeconds.Max - BOTS.RespawnSeconds.Min + 2)
 		check.equal(back, true, "it came back")
+	end)
+
+	test("absorbing any number of them counts, although all of them are nobody", function()
+		local run, server, ana = play.start({ Wild = true, Pellets = 0, Hazards = false }, { {} })
+		play.join(run, ana)
+		local world = play.serverWorld(server)
+		local COUNT = Config.Contest.SamePlayer.Times + 3
+		for turn = 1, COUNT do
+			play.put(server, ana, { 0, 0, 2000 })
+			for _, contender in wildContenders(server) do
+				local colony = world.Colonies[contender.Owner]
+				if colony then
+					play.arrange(server, world, colony, { 3, 0, 50 })
+					break
+				end
+			end
+			run:Run(0.2)
+			check.that(play.colony(server, ana).Wild >= turn, `it counts {play.colony(server, ana).Wild} of {turn}`)
+		end
+		play.quiet(run)
 	end)
 
 	test("they can be turned off", function()

@@ -55,6 +55,7 @@ The only scripts are `Main.server.luau` and `Main.client.luau`. They call the Lo
 | Crystals, whirlpools | 16, 3 | 16, 3 | 12, none | 10, 2 |
 | Players and wild cells | 24 | 24 | 24 | 20 |
 | Mass at the start | 20 | 30 | 40 | 60 |
+| Mass until which the wild cells leave a player alone | 60 | 60 | none | 90 |
 | Pieces | 8 | 8 | 8 | 12 |
 | Speed, wait to join | normal | normal | x 1.1, x 0.7 | x 1.3, x 0.35 |
 | Loss of mass of the big ones | normal | normal | normal | x 8 |
@@ -112,7 +113,7 @@ The figures of this section are the ones of the Classic mode.
 
 **Dangers.** The place of a whirlpool depends only on the tick, so nothing about it is sent and the client predicts its pull. A crystal only moves when thrown mass hits it, and from then on its place also depends only on the tick.
 
-**Wild cells.** They run through the same door as players: an intent per tick. They see 75 % of what a player of their size would, decide five times per second, and each one has its own courage, caution and ambition. One that is content with its mass stops hunting and gives away what is left over.
+**Wild cells.** They run through the same door as players: an intent per tick. They see 75 % of what a player of their size would, decide five times per second, and each one has its own courage, caution and ambition. One that is content with its mass stops hunting and gives away what is left over. They leave alone whoever has just begun a life: until the player has weighed what the mode says (`Mercy`), they neither hunt them nor run over them. In the first three lives that mass is two and a half times as much.
 
 **Pace**, with a simulated player who plays well among 23 wild cells (18 matches of 10 minutes, the middle value): a mass of 100 in half a minute, 500 in three minutes and 1000 in five; the best mass is around 3400, sometimes above 9000; it absorbs almost two cells per minute and loses one or two lives.
 
@@ -160,7 +161,7 @@ The first message with the arena takes 6 KB. A snapshot that does not fit in 900
 
 ## Economy
 
-- **What is earned.** When a life ends, `Economy.finishLife` turns it into experience, sparks (0.15 for each point), points of the pass and progress of the missions, and `settle` gives what the new levels are worth. Friends in the same server add 10 % each, up to three, and weekends 50 %.
+- **What is earned.** When a life ends, `Economy.finishLife` turns it into experience, sparks (0.15 for each point), points of the pass and progress of the missions, and `settle` gives what the new levels are worth. Only the mass that was won counts, not the one at the start, and absorbing the same player counts three times and then once every two minutes (`Contest.SamePlayer`). Friends in the same server add 10 % each, up to three, and weekends 50 %.
 - **What is spent.** `Trade` carries an action and what it is about, never a price nor a prize. `Economy` finds the price in the configuration, throws the dice with the generator of the engine and changes the profile, all in the same step, so two requests at once cannot spend the same sparks. The answer is `Reward`, with what has been won, or `Refused`, with the reason.
 - **What changes with the date.** Each day, week and month has a number, one more than the one before, in UTC. The offers and the missions of a period come from its number with `Dice`; the client only needs to know what time it is in the server.
 - **Days, weeks and months of a player** (`Term`): counters, missions that have been completed, offers that have been bought and, in the one of the month, points and tiers of the pass. When the period changes everything starts over; before that, what was left in the pass of the old month is given.

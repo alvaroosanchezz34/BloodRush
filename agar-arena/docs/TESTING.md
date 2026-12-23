@@ -182,6 +182,7 @@ What to change when something does not feel right. All of it is in `src/shared/C
 | An arena is empty or crowded | `Radius` and `Population` of its mode |
 | A round is too long, or closes too soon | `Round.Seconds` and `Round.Closing` of its mode |
 | Wild cells are too hard, or silly | `Bots.Caution`, `Bots.Courage` and `Bots.Ambition` |
+| They go after a player too soon, or too late | `Mercy` of its mode, and `Guide.Mercy` for the first lives |
 | Nobody can stop a giant | `Cell.DecayRate`, `Hazards.Whirlpools.Drain`, or `Decay` and `Crystals` of its mode |
 | The camera is too close or too far | `Camera.BaseViewHeight` and `ZoomExponent` |
 | Levels go by too slowly | `Contest.Experience` and `Contest.Levels` |

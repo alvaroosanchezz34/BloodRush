@@ -22,11 +22,13 @@ local Remotes = Shared.Remotes
 
 local InputBuffer = require(script.Parent.Parent.World.InputBuffer)
 local PlayerService = require(script.Parent.PlayerService)
+local ProgressService = require(script.Parent.ProgressService)
 local SimulationService = require(script.Parent.SimulationService)
 
 type Session = PlayerService.Session
 type Arena = SimulationService.Arena
 
+local GUIDE = Config.Guide
 local LIMIT = Config.Net.RateLimits.RequestSpawn
 
 local log = Log.new("SpawnService")
@@ -37,9 +39,18 @@ local SpawnService = {
 	Spawned = Signal.new(), -- (session) they have a cell in the arena
 }
 
+-- The mass until which the wild cells leave a player alone. Whoever is learning has more
+-- time: nobody comes back to a game that ends before they know what to do.
+local function sparedMass(arena: Arena, session: Session): number
+	local rules, profile = arena.Ground.Rules, ProgressService:Of(session)
+	local isNew = profile ~= nil and profile:View().Lives < GUIDE.NewLives
+	return rules.StartMass * rules.Mercy * (if isNew then GUIDE.Mercy else 1)
+end
+
 local function spawn(arena: Arena, session: Session)
 	local world, contender = arena.World, session.Contender
 	local colony = world:AddColony(contender.Owner, arena.Ground.Rules.StartMass, contender.Team)
+	colony.Spared = sparedMass(arena, session)
 	local place = colony.Intent
 	local inputs = InputBuffer.new(world.Tick, place.X, place.Z)
 	session.Inputs, session.Waiting = inputs, false

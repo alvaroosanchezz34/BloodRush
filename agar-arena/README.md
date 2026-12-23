@@ -14,7 +14,7 @@ This folder is a complete project of its own. It shares the repository with anot
 - **Crystals** shelter small cells and shatter big ones. Thrown mass pushes them, so they are also a weapon.
 - **Whirlpools** drag everybody and wear giants down; what they lose comes out as food.
 - **The crown** is for the biggest cell. Everybody sees where the king is.
-- **Wild cells** fill the arena when there are few players, and make room for them as they arrive. Each one has its own character.
+- **Wild cells** fill the arena when there are few players, and make room for them as they arrive. Each one has its own character. Except in *Last cell*, none of them goes after somebody who has just begun.
 - **Whoever arrives for the first time** goes straight to play, and the game explains each thing when it is about to be useful.
 
 ### Modes

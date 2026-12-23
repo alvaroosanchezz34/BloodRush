@@ -98,7 +98,8 @@ local RULES: { Rule } = {
 	{ Path = "Contest.Levels.First", Min = 1, Max = 1e6 },
 	{ Path = "Contest.Levels.Step", Min = 0, Max = 1e6 },
 	{ Path = "Contest.Levels.Max", Min = 1, Max = 1000, Integer = true },
-	{ Path = "Contest.SamePlayer", Min = 1, Max = 1000, Integer = true },
+	{ Path = "Contest.SamePlayer.Times", Min = 1, Max = 1000, Integer = true },
+	{ Path = "Contest.SamePlayer.Seconds", Min = 1, Max = 86400 },
 
 	{ Path = "Bots.Wears.Skin", Min = 0, Max = 1 },
 	{ Path = "Bots.Wears.Hat", Min = 0, Max = 1 },
@@ -153,6 +154,7 @@ local RULES: { Rule } = {
 
 	{ Path = "Guide.ProfileSeconds", Min = 0, Max = 10 },
 	{ Path = "Guide.NewLives", Min = 0, Max = 100, Integer = true },
+	{ Path = "Guide.Mercy", Min = 1, Max = 50 }, -- below 1 it would be worse to be new
 	{ Path = "Guide.HintLives", Min = 0, Max = 1e6, Integer = true },
 	{ Path = "Guide.HintSeconds", Min = 1, Max = 60 },
 	{ Path = "Guide.TaskSeconds", Min = 1, Max = 120 },

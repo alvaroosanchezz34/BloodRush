@@ -33,9 +33,10 @@ return function(test)
 	-- A life that is worth this many points for the cup, below Cup.Full.
 	local function life(points: number, mode: number?): any
 		local made = Levels.emptyLife(mode or 1)
-		made.Seconds = 60
-		local rest = points / Config.Modes[made.Mode].Cup - Levels.worth(made, 0)
-		made.BestMass = rest / Config.Contest.Experience.PerMass / Config.Modes[made.Mode].Experience
+		local rules, worth = Config.Modes[made.Mode], Config.Contest.Experience
+		local plain = points / rules.Cup / rules.Experience
+		made.Seconds = math.min(60, plain / worth.PerSecond)
+		made.BestMass = rules.StartMass + (plain - made.Seconds * worth.PerSecond) / worth.PerMass
 		check.near(Cup.worth(made), points, 1, "what this life is worth")
 		return made
 	end
@@ -697,6 +698,7 @@ return function(test)
 	end)
 
 	test("absorbing the same player again and again stops counting, and those of the group never do", function()
+		local SAME = Config.Contest.SamePlayer
 		local data = newData({ 1, 2, 3 })
 		local engine, server, ana, beto, carla = start({ Data = data, Studio = false }, { {}, {}, {} })
 		engine:Run(1)
@@ -712,12 +714,25 @@ return function(test)
 			engine:Run(0.3)
 			check.equal(play.serverWorld(server).Colonies[play.contender(server, victim).Owner], nil, "absorbed")
 		end
-		for _ = 1, Config.Contest.SamePlayer + 2 do
+		for _ = 1, SAME.Times + 2 do
 			absorb(beto)
 		end
 		absorb(carla)
-		check.equal(play.colony(server, ana).Players, Config.Contest.SamePlayer + 1)
-		check.equal(play.colony(server, ana).Dethroned, Config.Contest.SamePlayer + 1)
+		check.equal(play.colony(server, ana).Players, SAME.Times + 1)
+		check.equal(play.colony(server, ana).Dethroned, SAME.Times + 1)
+		-- Neither in another life, until some time goes by. Going to another arena ends this one.
+		for _, arena in { 2, 1 } do
+			play.world(ana):RequestArena(arena)
+			engine:Run(1)
+			check.equal(play.contender(server, ana).Arena, arena)
+		end
+		play.join(engine, ana)
+		absorb(beto)
+		check.equal(play.colony(server, ana).Players, 0, "in the next life")
+		engine:Run(SAME.Seconds)
+		absorb(beto)
+		absorb(beto)
+		check.equal(play.colony(server, ana).Players, 1, "some time later")
 
 		local group = ana:Require("Client/Controllers/PartyController")
 		group:Invite(3)
@@ -726,8 +741,8 @@ return function(test)
 		engine:Run(1)
 		check.equal(#group.Members, 2)
 		absorb(carla)
-		check.equal(play.colony(server, ana).Players, Config.Contest.SamePlayer + 1, "somebody of the group")
-		check.equal(play.colony(server, ana).Dethroned, Config.Contest.SamePlayer + 1, "a king of the group")
+		check.equal(play.colony(server, ana).Players, 1, "somebody of the group")
+		check.equal(play.colony(server, ana).Dethroned, 1, "a king of the group")
 		checkQuiet(engine)
 	end)
 

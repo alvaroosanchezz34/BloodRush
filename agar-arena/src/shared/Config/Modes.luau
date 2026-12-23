@@ -38,6 +38,9 @@ export type Mode = {
 	Population: number, -- players and wild cells together; players always fit
 	StartMass: number, -- of the cells of a player
 	WildMass: number, -- the most that a wild cell appears with, times StartMass
+	-- Times StartMass that a player has to weigh, at some moment of a life, before the wild
+	-- cells go after them. More for whoever is new: Guide.Mercy.
+	Mercy: number,
 	MaxPieces: number, -- cells that each one can have at once
 	Speed: number, -- times the usual one
 	Merge: number, -- times the usual wait before joining again
@@ -60,6 +63,7 @@ local LIST: { Mode } = {
 		Population = 24,
 		StartMass = 20,
 		WildMass = 6,
+		Mercy = 3,
 		MaxPieces = 8,
 		Speed = 1,
 		Merge = 1,
@@ -80,6 +84,7 @@ local LIST: { Mode } = {
 		Population = 24,
 		StartMass = 30,
 		WildMass = 4,
+		Mercy = 2,
 		MaxPieces = 8,
 		Speed = 1,
 		Merge = 1,
@@ -108,6 +113,7 @@ local LIST: { Mode } = {
 		Population = 24,
 		StartMass = 40,
 		WildMass = 1.25,
+		Mercy = 0, -- the last one wins: nobody should gain anything by not eating
 		MaxPieces = 8,
 		Speed = 1.1,
 		Merge = 0.7,
@@ -136,6 +142,7 @@ local LIST: { Mode } = {
 		Population = 20,
 		StartMass = 60,
 		WildMass = 4,
+		Mercy = 1.5,
 		MaxPieces = 12,
 		Speed = 1.3,
 		Merge = 0.35,

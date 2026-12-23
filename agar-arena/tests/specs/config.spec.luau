@@ -92,6 +92,7 @@ return function(test)
 			{ "Guide.SplitMass", 30 }, -- before it is possible to divide
 			{ "Guide.ThrowMass", 30 },
 			{ "Guide.NewLives", 1.5 },
+			{ "Guide.Mercy", 0.5 }, -- worse for who is new
 			{ "Cell.Absorb.MassRatio", 1 },
 			{ "Modes.Classic.MaxPieces", 13, "Modes.1.MaxPieces" },
 			{ "Modes.Classic.Radius", 501, "Modes.1.Radius" }, -- above Arena.Radius
@@ -105,6 +106,8 @@ return function(test)
 			{ "Modes.Classic.Decay", -1, "Modes.1.Decay" },
 			{ "Modes.Classic.WildMass", 0.5, "Modes.1.WildMass" }, -- smaller than a new cell
 			{ "Modes.Classic.WildMass", 601, "Modes.1.WildMass" }, -- above Cell.MaxMass
+			{ "Modes.Classic.Mercy", -1, "Modes.1.Mercy" },
+			{ "Modes.LastCell.Mercy", 1, "Modes.3.Mercy" }, -- hiding would win the round
 			{ "Modes.Teams.Teams", 9, "Modes.2.Teams" }, -- more than the colours for them
 			{ "Modes.Teams.Round.Seconds", 5, "Modes.2.Round.Seconds" },
 			{ "Modes.Teams.Round.JoinSeconds", 361, "Modes.2.Round.JoinSeconds" }, -- after the end
@@ -126,7 +129,8 @@ return function(test)
 			{ "Contest.King.Margin", 0.9 },
 			{ "Contest.Levels.Max", 0 },
 			{ "Contest.Experience.PerMass", -1 },
-			{ "Contest.SamePlayer", 0 }, -- absorbing somebody would never count
+			{ "Contest.SamePlayer.Times", 0 }, -- absorbing somebody would never count
+			{ "Contest.SamePlayer.Seconds", 0 },
 			{ "Modes.Classic.Cup", -1, "Modes.1.Cup" },
 			{ "Party.MaxMembers", 7 }, -- they do not fit in its window
 			{ "Cup.Lives", 0 },

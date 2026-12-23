@@ -22,6 +22,10 @@ local function checkRound(mode: any, check: Check)
 		round.LastStanding or mode.Teams > 0,
 		`{name}.LastStanding must be true: without teams there is nobody to add up at the end`
 	)
+	check(
+		not round.LastStanding or mode.Mercy == 0,
+		`Modes.{mode.Id}.Mercy must be 0: the best way of being the last one would be not to eat`
+	)
 	check(#round.Prizes > 0, `{name}.Prizes must not be empty`)
 	for place, prize in round.Prizes do
 		check(
@@ -65,6 +69,7 @@ return function(config: any, check: Check)
 		number("Decay", 0, 50)
 		number("Experience", 0, 10)
 		number("Cup", 0, 10)
+		number("Mercy", 0, 50)
 		number("Teams", 0, #theme.Teams, true)
 		check(mode.Teams ~= 1, `Modes.{mode.Id}.Teams cannot be 1: nobody could absorb anybody`)
 		check(type(mode.ShowsParty) == "boolean", `Modes.{mode.Id}.ShowsParty must be true or false`)

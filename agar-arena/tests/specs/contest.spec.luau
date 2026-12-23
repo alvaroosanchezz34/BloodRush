@@ -53,7 +53,8 @@ return function(test)
 			Dethroned = 1,
 			BestPlace = 1,
 		}
-		local usual = 800 * worth.PerMass
+		local start = Config.Modes[1].StartMass
+		local usual = (800 - start) * worth.PerMass
 			+ 3 * worth.PerPlayer
 			+ 4 * worth.PerWild
 			+ 200 * worth.PerSecond
@@ -64,6 +65,7 @@ return function(test)
 		-- In the modes where everything grows faster it is worth less.
 		local frenzy = table.clone(life)
 		frenzy.Mode = play.modeOf(sandbox, "Frenzy")
+		frenzy.BestMass += Config.Modes[frenzy.Mode].StartMass - start
 		check.equal(Levels.worth(frenzy, 0), math.floor(usual * Config.Modes[frenzy.Mode].Experience))
 		-- And a round gives its prize on top of it, also to whoever had no cells at the end.
 		local last = table.clone(life)
@@ -73,6 +75,14 @@ return function(test)
 		check.equal(Levels.worth(nothing, 0), 0)
 		nothing.Round = { Place = 2, Prize = 40 }
 		check.equal(Levels.worth(nothing, 0), 40)
+		-- What everybody has at the start is not a merit, and nobody loses anything either.
+		for index, mode in Config.Modes do
+			local still = Levels.emptyLife(index)
+			for _, mass in { 0, mode.StartMass / 2, mode.StartMass } do
+				still.BestMass = mass
+				check.equal(Levels.worth(still, 0), 0, `{mass} of mass in {mode.Id}`)
+			end
+		end
 	end)
 
 	-- Choices

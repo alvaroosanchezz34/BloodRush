@@ -5,6 +5,7 @@
 	only knows what is around it and it can only point at a place, divide and throw mass.
 	In order of importance: run from who can absorb it, hunt, eat, wander. Once it has all
 	the mass that it wants it does not hunt nor look for food, and throws away what is left.
+	It neither hunts nor runs over a player who has just begun (Spared, in ArenaWorld).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,6 +29,7 @@ local WHIRLPOOL_RADIUS = Config.Hazards.Whirlpools.Radius
 
 local ALARM_GAP = 42 -- studs from the edge of a danger at which it starts to run
 local CRYSTAL_GAP = 16 -- distance that the big ones keep from a crystal
+local SPARED_GAP = 25 -- and from whoever they leave alone
 local WHIRLPOOL_MASS = 150 -- the smaller ones can cross a whirlpool
 local BORDER_GAP = 70
 local FORESIGHT = 3 * TICK_RATE -- ticks ahead at which it looks at a border that is closing in
@@ -61,6 +63,7 @@ export type WildBrain = typeof(setmetatable(
 ))
 
 local found: { number } = {} -- reused in every search
+local spared: { ArenaWorld.Cell } = {} -- the same: who it could absorb and leaves alone
 
 local function between(range: { Min: number, Max: number }, random: () -> number): number
 	return range.Min + (range.Max - range.Min) * random()
@@ -185,12 +188,13 @@ function WildBrain._look(
 	smallest: Body.Piece
 ): (number, ArenaWorld.Cell?)
 	local danger, prey, best = 0, nil :: ArenaWorld.Cell?, 0
+	table.clear(spared)
 	for _, cell in self._world.Cells do
-		if not ArenaWorld.areAllies(cell, own) and not cell.Shielded then
+		if not ArenaWorld.areAllies(cell, own) then
 			local dx, dz = cell.X - x, cell.Z - z
 			local distance = math.sqrt(dx * dx + dz * dz)
 			if distance - cell.Radius < sight then
-				if CellMath.outweighs(cell.Mass, smallest.Mass) then
+				if not cell.Shielded and CellMath.outweighs(cell.Mass, smallest.Mass) then
 					local alarm = ALARM_GAP
 					if CellMath.outweighs(cell.Mass / 2, smallest.Mass) then
 						alarm += 0.5 * CellMath.launchDistance(cell.Radius * 0.7) -- it can jump
@@ -201,9 +205,13 @@ function WildBrain._look(
 						danger = math.max(danger, closeness)
 						self:_avoid(dx, dz, cell.Radius, alarm, 2)
 					end
-				elseif CellMath.outweighs(biggest.Mass, cell.Mass * SURE) then
+				elseif CellMath.outweighs(biggest.Mass, cell.Mass) then
+					local colony = self._world.Colonies[cell.Owner]
+					local isSure = CellMath.outweighs(biggest.Mass, cell.Mass * SURE)
 					local value = cell.Mass / (distance + 25)
-					if value > best then
+					if colony.BestMass < colony.Spared then
+						table.insert(spared, cell)
+					elseif isSure and not cell.Shielded and value > best then
 						prey, best = cell, value
 					end
 				end
@@ -278,6 +286,9 @@ function WildBrain._think(self: WildBrain, colony: ArenaWorld.Colony)
 	local toX, toZ = self._x - x, self._z - z
 	local distance = math.max(math.sqrt(toX * toX + toZ * toZ), 1e-3)
 	toX, toZ = toX / distance, toZ / distance
+	for _, cell in spared do
+		self:_goRound(cell.X - x, cell.Z - z, biggest.Radius, SPARED_GAP, 1.6, toX, toZ)
+	end
 	self:_avoidPlaces(x, z, biggest, colony.Mass, toX, toZ)
 	self:_avoidBorder(x, z, biggest.Radius)
 	local push = math.sqrt(self._pushX ^ 2 + self._pushZ ^ 2)

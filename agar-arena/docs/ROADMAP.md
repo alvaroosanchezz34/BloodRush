@@ -133,6 +133,7 @@ Project structure, tools, central configuration, circular arena, top-down camera
 | Criterion | Automatic | Studio |
 |---|---|---|
 | Whoever comes for the first time is playing in seconds, and each thing is explained when it is useful | Yes | Somebody who has never seen the game |
+| The first lives are long enough to learn | Measured, simulated players: half of them last more than a minute | The same person |
 | Everything can be done with a gamepad, also every window | Yes, emulated | A real gamepad |
 | On a television everything is bigger and away from the edges | Yes, emulated | A real one |
 | The lists show what they should on any screen | Yes, with both ways in which Roblox could measure | The collection, on a small window |

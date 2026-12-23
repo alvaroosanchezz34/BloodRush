@@ -10,6 +10,7 @@ return {
 	ProfileSeconds = 2.5, -- that the menu waits to know whether it is the first time
 
 	NewLives = 3, -- the lives in which the game explains itself
+	Mercy = 2.5, -- in them, the wild cells wait for this many times the usual mass (Modes.Mercy)
 	HintLives = 20, -- until this one, a life begins with a reminder of the keys
 	HintSeconds = 7,
 

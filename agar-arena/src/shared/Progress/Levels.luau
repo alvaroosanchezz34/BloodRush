@@ -63,16 +63,18 @@ function Levels.of(experience: number): (number, number, number)
 	return level, math.min(rest, needed), needed
 end
 
--- Experience of a life. `bonus` is how much more it gives: 0.5 is half again.
+-- Experience of a life. `bonus` is how much more it gives: 0.5 is half again. The mass that
+-- everybody has at the start is not worth anything: coming and going would be a way to earn.
 function Levels.worth(life: Life, bonus: number): number
-	local worth = life.BestMass * WORTH.PerMass
+	local mode = Config.Modes[life.Mode]
+	local worth = math.max(life.BestMass - mode.StartMass, 0) * WORTH.PerMass
 		+ life.Players * WORTH.PerPlayer
 		+ life.Wild * WORTH.PerWild
 		+ life.Seconds * WORTH.PerSecond
 		+ life.KingSeconds * WORTH.PerKingSecond
 		+ life.Dethroned * WORTH.Dethroned
 	local prize = if life.Round then life.Round.Prize else 0
-	return math.floor((worth * Config.Modes[life.Mode].Experience + prize) * (1 + bonus))
+	return math.floor((worth * mode.Experience + prize) * (1 + bonus))
 end
 
 return Levels

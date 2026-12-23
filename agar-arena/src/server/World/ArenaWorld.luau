@@ -56,6 +56,7 @@ export type Colony = Body.Body & {
 	Mass: number, -- of all its cells
 	Intent: Intent.Intent, -- for the next tick; replaced on every one
 	ShieldTick: number, -- nobody can absorb it before this tick, nor can it absorb anybody
+	Spared: number, -- the wild cells leave it alone until it has reached this mass
 	-- What it has done since it appeared. The last ones are counted by other services.
 	BornTick: number,
 	BestMass: number,
@@ -201,6 +202,7 @@ function ArenaWorld.AddColony(self: ArenaWorld, owner: number, mass: number, tea
 		Mass = mass,
 		Intent = { X = x, Z = z, Actions = 0 },
 		ShieldTick = self.Tick + SHIELD_TICKS,
+		Spared = 0,
 		BornTick = self.Tick,
 		BestMass = mass,
 		Pellets = 0,
