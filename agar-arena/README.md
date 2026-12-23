@@ -135,4 +135,4 @@ The codes are the exception: they are in `src/server/Progress/Codes.luau`, becau
 ./scripts/check.sh
 ```
 
-It checks format, lint, build and the specs in about two minutes. On Windows, run it from Git Bash.
+It checks format, lint, build and the specs, in three or four minutes with four cores. On Windows, run it from Git Bash.
