@@ -139,14 +139,14 @@ There are always 1250 pellets in an arena, or the share that its mode says: 72 %
 
 | Situation | Down | Up |
 |---|---|---|
-| Everybody has just appeared, in Classic | 1.6 KB/s | 0.5 KB/s |
-| The same in Last cell, at the start of a round | 1.9 KB/s | 0.5 KB/s |
-| Masses from 60 to 2500, in Classic | 2.3 KB/s | 0.5 KB/s |
-| The same in Teams, each one divided in two | 5.0 KB/s | 0.5 KB/s |
-| Everybody big and in eight pieces, in Classic | 17.4 KB/s | 0.5 KB/s |
-| Everybody big and in twelve pieces, in Frenzy | 16.4 KB/s | 0.3 KB/s |
+| Everybody has just appeared, in Classic | 1.6 KB/s | 0.4 KB/s |
+| The same in Last cell, at the start of a round | 2.0 KB/s | 0.4 KB/s |
+| Masses from 60 to 2500, in Classic | 2.4 KB/s | 0.4 KB/s |
+| The same in Teams, each one divided in two | 4.9 KB/s | 0.4 KB/s |
+| Everybody big and in eight pieces, in Classic | 16.0 KB/s | 0.5 KB/s |
+| Everybody big and in twelve pieces, in Frenzy | 13.5 KB/s | 0.3 KB/s |
 
-The events are between a sixth and two fifths of what goes down; the rest is almost all snapshots. What does not belong to the arena (progress, prizes, requests) is a message of some hundred bytes from time to time.
+The events are between a fifth and two fifths of what goes down; the rest is almost all snapshots. What does not belong to the arena (progress, prizes, requests) is a message of some hundred bytes from time to time.
 
 The first message with the arena takes 6 KB. A snapshot that does not fit in 900 bytes, the documented limit of an unreliable remote, goes in several parts, and each of them is useful without the others.
 
