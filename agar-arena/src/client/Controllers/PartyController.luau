@@ -46,6 +46,7 @@ local isAsking = false -- whether Roblox lets this player send invitations
 local PartyController = {
 	Priority = 26,
 	Members = {} :: { Member }, -- with this player among them; empty without a group
+	Expected = false, -- they have come after somebody: there will probably be a group soon
 	Changed = Signal.new(), -- the group, the friends or the invitations
 	Invited = Signal.new(), -- somebody has invited this player
 	Told = Signal.new(), -- (message, isGood) something has happened in the group
@@ -174,6 +175,9 @@ end
 
 function PartyController.Init(_self: any)
 	onWorldEvent("Party", onParty)
+	onWorldEvent("Expected", function()
+		PartyController.Expected = true
+	end)
 	onWorldEvent("Invitation", onInvitation)
 	onWorldEvent("PartyAnswer", function(news: { UserId: number, Name: string, Answer: string })
 		sent[news.UserId] = nil

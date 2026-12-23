@@ -144,6 +144,25 @@ local RULES: { Rule } = {
 	{ Path = "Input.Joystick.MinRadius", Min = 10, Max = 500 },
 	{ Path = "Input.Joystick.MaxRadius", Min = 10, Max = 500 },
 	{ Path = "Input.Joystick.Deadzone", Min = 0, Max = 0.9 },
+	{ Path = "Input.Stick.Deadzone", Min = 0, Max = 0.9 },
+	{ Path = "Input.Stick.Full", Min = 0.1, Max = 1 },
+	{ Path = "Input.Stick.Choose", Min = 0.05, Max = 1 },
+	{ Path = "Input.Repeat.FirstSeconds", Min = 0.1, Max = 2 },
+	{ Path = "Input.Repeat.Seconds", Min = 0.03, Max = 1 },
+	{ Path = "Input.ScrollSpeed", Min = 50, Max = 5000 },
+
+	{ Path = "Guide.ProfileSeconds", Min = 0, Max = 10 },
+	{ Path = "Guide.NewLives", Min = 0, Max = 100, Integer = true },
+	{ Path = "Guide.HintLives", Min = 0, Max = 1e6, Integer = true },
+	{ Path = "Guide.HintSeconds", Min = 1, Max = 60 },
+	{ Path = "Guide.TaskSeconds", Min = 1, Max = 120 },
+	{ Path = "Guide.TipSeconds", Min = 1, Max = 60 },
+	{ Path = "Guide.DoneSeconds", Min = 0.1, Max = 10 },
+	{ Path = "Guide.RestSeconds", Min = 0, Max = 60 },
+	{ Path = "Guide.Grow", Min = 1, Max = 1000 },
+	{ Path = "Guide.SplitMass", Min = 1, Max = 1e4 },
+	{ Path = "Guide.ThrowMass", Min = 1, Max = 1e4 },
+	{ Path = "Guide.Near", Min = 1, Max = 1000 },
 
 	{ Path = "Quality.NamePixels", Min = 0, Max = 1000 },
 	{ Path = "Quality.Automatic.Start", Min = 1, Max = 3, Integer = true },
@@ -259,6 +278,18 @@ local function checkView(config: any, check: Check)
 		"Camera.SpawnZoomOut shows more than what the server sends (Net.SightMargin)"
 	)
 	check(joystick.MinRadius <= joystick.MaxRadius, "Input.Joystick.MinRadius must not exceed MaxRadius")
+	check(config.Input.Stick.Deadzone < config.Input.Stick.Full, "Input.Stick.Deadzone must be below Full")
+	-- Every key has a single use, except the one that says no, which also goes back.
+	local uses: { [EnumItem]: string } = {}
+	for _, name in { "Split", "Throw", "Accept", "Decline", "PreviousTab", "NextTab" } do
+		for _, key in config.Input[name] do
+			check(uses[key] == nil, `Input.{name} has {key.Name}, which is already in Input.{uses[key]}`)
+			uses[key] = name
+		end
+	end
+	local guide = config.Guide
+	check(guide.SplitMass >= config.Cell.Split.MinMass, "Guide.SplitMass explains how to divide too soon")
+	check(guide.ThrowMass >= config.Cell.Throw.MinMass, "Guide.ThrowMass explains how to throw mass too soon")
 
 	local quality = config.Quality
 	check(#quality.Levels == 3, "Quality.Levels must have 3 levels")

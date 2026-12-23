@@ -22,7 +22,6 @@ local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
 
 local COLORS = Config.Theme.Ui
-local ACCEPT_KEY = Config.Input.AcceptInvitation
 local INVITE_SECONDS = Config.Party.InviteSeconds
 local GAP = 6 -- between an invitation and the news
 -- Where an invitation goes outside of the arena: under the upper bar of the menu, which is
@@ -101,7 +100,7 @@ local function refresh()
 	PartyViewController.Asked = isShown
 	if invitation and isShown then
 		place()
-		view.Show(invitation.Name, if InputController.UsesTouch then "" else ACCEPT_KEY.Name)
+		view.Show(invitation.Name)
 	else
 		view.Hide()
 	end
@@ -122,11 +121,26 @@ function PartyViewController.Init(_self: any)
 			RewardController:Say(message, color)
 		end
 	end)
-	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		if input.KeyCode == ACCEPT_KEY and not processed and PartyViewController.Asked then
+	local function onKey(key: EnumItem)
+		if PartyViewController.Asked and table.find(Config.Input.Accept, key) then
 			PartyController:Answer(true)
 		end
+	end
+	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		if input.UserInputType == Enum.UserInputType.Keyboard and not processed then
+			onKey(input.KeyCode)
+		end
 	end)
+	InputController.ButtonPressed:Connect(onKey)
+end
+
+-- The answer is no. Returns whether there was something to answer.
+function PartyViewController.Decline(self: any): boolean
+	if self.Asked then
+		PartyController:Answer(false)
+		return true
+	end
+	return false
 end
 
 function PartyViewController.Update(self: any, _dt: number)

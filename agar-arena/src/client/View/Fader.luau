@@ -35,6 +35,9 @@ local function collect(instance: Instance, fades: { Fade })
 	if instance:IsA("TextLabel") or instance:IsA("TextButton") then
 		add("TextTransparency")
 	end
+	if instance:IsA("ImageLabel") then
+		add("ImageTransparency")
+	end
 	if instance:IsA("UIStroke") then
 		add("Transparency")
 	end

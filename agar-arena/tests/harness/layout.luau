@@ -4,7 +4,11 @@
 	Roblox: position, size, anchor and UIScale. The emulator has no layout of its own.
 ]]
 
-local layout = {}
+local layout = {
+	-- Nothing says whether Roblox counts CanvasPosition in the pixels of the screen or in
+	-- those of an interface that has been enlarged. The game has to work with both.
+	CanvasInScreenPixels = true,
+}
 
 export type Box = {
 	Instance: any,
@@ -30,7 +34,7 @@ local function inOrder(parent: any): { any }
 	return children
 end
 
-local function measure(gui: any, parent: Box, list: { Box })
+local function boxOf(gui: any, parent: Box): Box
 	local own = gui:FindFirstChildOfClass("UIScale")
 	local scale = parent.Scale * (if own then own.Scale else 1)
 	local width, height = parent.Right - parent.Left, parent.Bottom - parent.Top
@@ -41,20 +45,76 @@ local function measure(gui: any, parent: Box, list: { Box })
 	local x = parent.Left + width * gui.Position.X.Scale + gui.Position.X.Offset * parent.Scale
 	local y = parent.Top + height * gui.Position.Y.Scale + gui.Position.Y.Offset * parent.Scale
 	local left, top = x - sizeX * gui.AnchorPoint.X, y - sizeY * gui.AnchorPoint.Y
-	local box: Box =
-		{ Instance = gui, Left = left, Top = top, Right = left + sizeX, Bottom = top + sizeY, Scale = scale }
-	table.insert(list, box)
-	for _, child in inOrder(gui) do
-		measure(child, box, list)
+	return { Instance = gui, Left = left, Top = top, Right = left + sizeX, Bottom = top + sizeY, Scale = scale }
+end
+
+-- Where the children of something are placed: for a scrolling frame it is its canvas, which is
+-- never smaller than the frame.
+local function insideOf(gui: any, box: Box): Box
+	if not gui:IsA("ScrollingFrame") then
+		return box
 	end
+	local unit = if layout.CanvasInScreenPixels then 1 else box.Scale
+	local left, top = box.Left - gui.CanvasPosition.X * unit, box.Top - gui.CanvasPosition.Y * unit
+	return {
+		Instance = gui,
+		Left = left,
+		Top = top,
+		Right = left + math.max(gui.CanvasSize.X.Offset * box.Scale, box.Right - box.Left),
+		Bottom = top + math.max(gui.CanvasSize.Y.Offset * box.Scale, box.Bottom - box.Top),
+		Scale = box.Scale,
+	}
+end
+
+local function measure(gui: any, parent: Box, list: { Box })
+	local box = boxOf(gui, parent)
+	table.insert(list, box)
+	local inside = insideOf(gui, box)
+	for _, child in inOrder(gui) do
+		measure(child, inside, list)
+	end
+end
+
+local function screenOf(screenGui: any): Box
+	local size = screenGui.AbsoluteSize
+	return { Instance = screenGui, Left = 0, Top = 0, Right = size.X, Bottom = size.Y, Scale = 1 }
+end
+
+-- The box of something, visible or not.
+function layout.box(gui: any): Box
+	local parent = gui.Parent
+	if parent and parent:IsA("GuiObject") then
+		return boxOf(gui, insideOf(parent, layout.box(parent)))
+	elseif parent and parent:IsA("ScreenGui") then
+		return boxOf(gui, screenOf(parent))
+	end
+	return boxOf(gui, { Instance = gui, Left = 0, Top = 0, Right = 0, Bottom = 0, Scale = 1 })
+end
+
+-- Whether all of something that is inside of a scrolling frame can be seen in it. What is
+-- chosen is a little bigger than its place.
+function layout.isInView(list: any, gui: any): boolean
+	local frame, box = layout.box(list), layout.box(gui)
+	local wide, tall = 0.03 * (box.Right - box.Left) + 1, 0.03 * (box.Bottom - box.Top) + 1
+	return box.Left >= frame.Left - wide
+		and box.Right <= frame.Right + wide
+		and box.Top >= frame.Top - tall
+		and box.Bottom <= frame.Bottom + tall
+end
+
+-- How far a list has been moved down, in the pixels of the interface.
+function layout.scrolled(list: any): number
+	local frame = layout.box(list)
+	local first = list:FindFirstChildWhichIsA("GuiObject")
+	local top = first.Position.Y.Offset - first.AnchorPoint.Y * first.Size.Y.Offset
+	return top - (layout.box(first).Top - frame.Top) / frame.Scale
 end
 
 -- Every visible piece inside a ScreenGui of this client, in the pixels of its screen and in
 -- the order in which they are drawn.
 function layout.of(screenGui: any): { Box }
 	local list: { Box } = {}
-	local size = screenGui.AbsoluteSize
-	local all: Box = { Instance = screenGui, Left = 0, Top = 0, Right = size.X, Bottom = size.Y, Scale = 1 }
+	local all = screenOf(screenGui)
 	for _, child in inOrder(screenGui) do
 		measure(child, all, list)
 	end
@@ -62,8 +122,7 @@ function layout.of(screenGui: any): { Box }
 end
 
 -- What receives a click in the middle of a button: itself, unless something else is over it.
--- Nothing is known here about scrolling, so for what can be scrolled it is asked about all of
--- it.
+-- What can be scrolled can be put in view, so for that it is asked about all of the list.
 function layout.reached(screenGui: any, button: any): any
 	local outer, ancestor = button, button.Parent
 	while ancestor ~= screenGui do
@@ -205,7 +264,7 @@ function layout.problems(client: any, root: any): { string }
 			elseif length > width + 1 then
 				say("%s: %q needs %.0f pixels and has %.0f", name, instance.Text, length, width)
 			end
-		elseif instance:IsA("ScrollingFrame") then
+		elseif instance:IsA("ScrollingFrame") or instance:IsA("ImageLabel") then
 			covered = box
 		end
 		if covered then

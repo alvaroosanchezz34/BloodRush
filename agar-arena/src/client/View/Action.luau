@@ -82,7 +82,7 @@ function Action.new(properties: { [string]: any }, act: () -> ()): Action
 		label.Size = if shownIcon then UDim2.new(0, textWidth, 1, 0) else UDim2.fromScale(1, 1)
 	end
 
-	button.Activated:Connect(function()
+	Ui.onPress(button, function()
 		if style == "Off" then
 			return
 		elseif asksTwice and asked == 0 then

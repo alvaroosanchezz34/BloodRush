@@ -6,6 +6,10 @@
 	screen changes when the server says that it is there.
 
 	Other controllers can add windows (see Add). They are not built until they are opened.
+
+	Whoever comes for the first time does not see any of this: they play at once, and the menu
+	and what they are given wait until that first life is over. Until it is known who has come,
+	it says that the arena is on its way.
 ]]
 
 local Players = game:GetService("Players")
@@ -24,6 +28,7 @@ local Signal = require(Shared.Util.Signal)
 
 local onWorldEvent = require(script.Parent.Parent.Netcode.onWorldEvent)
 local CupWindow = require(script.Parent.Parent.View.CupWindow)
+local Fader = require(script.Parent.Parent.View.Fader)
 local HelpWindow = require(script.Parent.Parent.View.HelpWindow)
 local MenuView = require(script.Parent.Parent.View.MenuView)
 local SettingsWindow = require(script.Parent.Parent.View.SettingsWindow)
@@ -67,10 +72,13 @@ local SUMMARY_SECONDS = 1.5
 -- Keys do nothing until a screen has been visible for this long: the player could still be
 -- pressing the ones of the game.
 local KEYS_SECONDS = 0.9
+local FADE_SECONDS = 0.35
+local GUIDE = Config.Guide
 local PLAY_KEYS = { Enum.KeyCode.Return, Enum.KeyCode.KeypadEnter, Enum.KeyCode.Space }
 
 local menu: MenuView.MenuView
 local summary: SummaryView.SummaryView
+local connecting: Fader.Fader
 local builders: { [string]: () -> Page } = {}
 local pages: { [string]: Page } = {} -- the windows that have been opened at some moment
 local dots: { [string]: boolean } = {}
@@ -79,11 +87,12 @@ local lifeOver: LifeOver? = nil -- the last life, until the player leaves its su
 local unlocked: { Items.Item } = {} -- by playing, since the last life began
 local opened: string? = nil -- window
 local screen: string? = nil -- "Menu", "Summary" or nothing
+local isDecided = false -- whether the player has to see the menu or play at once
 
 local MenuController = {
 	Priority = 54,
 	Won = Signal.new(), -- the summary of a round that has been won appears
-	_waiting = 0, -- seconds that the menu keeps waiting for the summary
+	_waiting = GUIDE.ProfileSeconds, -- seconds that the menu keeps waiting for something else
 	_shown = 0, -- seconds that the current screen has been visible
 	_second = 0, -- until what depends on the time is written again
 }
@@ -240,6 +249,12 @@ local function refresh()
 			menu.Open()
 		end
 		ScreenController:SetDimmed(wanted ~= nil)
+		if wanted then
+			RewardController:Release()
+		end
+	end
+	if wanted or WorldController.Playing then
+		connecting:Set(false, FADE_SECONDS)
 	end
 	menu.Frame.Visible = wanted == "Menu" and opened == nil
 	for name, page in pages do
@@ -255,7 +270,33 @@ local function refresh()
 	end
 end
 
+-- Asks for a new cell, or stops waiting for it.
+local function play()
+	if WorldController.Waiting then
+		WorldController:CancelSpawn()
+	else
+		WorldController:RequestSpawn()
+	end
+end
+
+-- When it is known who has come.
+local function decide()
+	if isDecided or not ProfileController.Arrived or not WorldController.Joined then
+		return
+	elseif PartyController.Expected and #PartyController.Members == 0 then
+		return -- they have to play where their friend is
+	end
+	isDecided = true
+	local profile = ProfileController.Profile
+	MenuController._waiting = 0
+	if GUIDE.PlaysAtOnce and profile.Saved and profile.Lives == 0 and not WorldController.Playing then
+		MenuController._waiting = SUMMARY_SECONDS -- and then the menu, if there is no cell yet
+		play()
+	end
+end
+
 local function onStateChanged()
+	decide()
 	if WorldController.Playing then
 		lifeOver = nil
 		MenuController._waiting = 0
@@ -300,7 +341,7 @@ function MenuController.Open(_self: any, name: string?)
 	if name and pages[name] == nil then
 		local page = builders[name]()
 		pages[name] = page
-		page.Window.Close.Activated:Connect(function()
+		Ui.onPress(page.Window.Close, function()
 			MenuController:Open(nil)
 		end)
 		fitPage(page)
@@ -314,10 +355,34 @@ function MenuController.IsAtStart(_self: any): boolean
 	return screen == "Menu" and opened == nil
 end
 
+local function leaveSummary()
+	lifeOver = nil
+	refresh()
+end
+
+-- One step back: from a window or from the summary to the start screen.
+function MenuController.Back(self: any)
+	if opened then
+		self:Open(nil)
+	elseif screen == "Summary" then
+		leaveSummary()
+	end
+end
+
+-- What the player can use right now: a window, the start screen, the summary or nothing.
+function MenuController.Root(_self: any): GuiObject?
+	if opened then
+		return pages[opened].Window.Frame
+	elseif screen == "Menu" then
+		return menu.Frame
+	end
+	return if screen == "Summary" then summary.Frame else nil
+end
+
 -- Adds the window that is opened with the button of that name.
 function MenuController.Add(_self: any, name: string, build: () -> Page)
 	builders[name] = build
-	menu.Tabs[name].Activated:Connect(function()
+	Ui.onPress(menu.Tabs[name], function()
 		MenuController:Open(name)
 	end)
 end
@@ -334,18 +399,20 @@ local function choose(name: string, value: any)
 	ProfileController:Choose(name, value)
 end
 
--- Asks for a new cell, or stops waiting for it.
-local function play()
-	if WorldController.Waiting then
-		WorldController:CancelSpawn()
-	else
-		WorldController:RequestSpawn()
-	end
-end
-
 function MenuController.Init(self: any)
 	menu = MenuView.new(ScreenController.Canvas)
 	summary = SummaryView.new(ScreenController.Canvas)
+	local waitText = Ui.text({
+		Name = "Connecting",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -130),
+		Size = UDim2.fromOffset(620, 26),
+		TextSize = 18,
+		Text = say("Connecting"),
+		Parent = ScreenController.Canvas,
+	}, { Ui.textShadow() })
+	connecting = Fader.new(waitText)
+	connecting:Set(true, 0)
 	self:Add("Cup", function(): Page
 		local cup = CupWindow.new(ScreenController.Canvas)
 		return {
@@ -382,17 +449,14 @@ function MenuController.Init(self: any)
 	end)
 
 	for index, button in menu.Modes do
-		button.Activated:Connect(function()
+		Ui.onPress(button, function()
 			WorldController:RequestArena(index)
 			redraw()
 		end)
 	end
-	menu.Play.Activated:Connect(play)
-	summary.PlayAgain.Activated:Connect(play)
-	summary.Menu.Activated:Connect(function()
-		lifeOver = nil
-		refresh()
-	end)
+	Ui.onPress(menu.Play, play)
+	Ui.onPress(summary.PlayAgain, play)
+	Ui.onPress(summary.Menu, leaveSummary)
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if processed or table.find(PLAY_KEYS, input.KeyCode) == nil then
 			return
@@ -434,6 +498,14 @@ function MenuController.Init(self: any)
 		end
 	end)
 	WorldController.StateChanged:Connect(onStateChanged)
+	for _, signal in { ProfileController.Changed, PartyController.Changed } :: { any } do
+		signal:Connect(function()
+			if not isDecided then
+				decide()
+				refresh()
+			end
+		end)
+	end
 	ScreenController.Resized:Connect(fit)
 	fit()
 	refresh()
@@ -441,9 +513,10 @@ end
 
 function MenuController.Update(self: any, dt: number)
 	self._shown += dt
-	if self._waiting > 0 then
+	if self._waiting > 0 and WorldController.Joined then
 		self._waiting -= dt
 		if self._waiting <= 0 then
+			isDecided = true
 			refresh()
 		end
 	end

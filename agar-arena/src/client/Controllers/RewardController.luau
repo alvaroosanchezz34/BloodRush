@@ -14,6 +14,7 @@ local Signal = require(Shared.Util.Signal)
 
 local RewardView = require(script.Parent.Parent.View.RewardView)
 local Toast = require(script.Parent.Parent.View.Toast)
+local Ui = require(script.Parent.Parent.View.Ui)
 local say = require(script.Parent.Parent.View.say)
 local ProfileController = require(script.Parent.ProfileController)
 local ScreenController = require(script.Parent.ScreenController)
@@ -30,6 +31,7 @@ local RewardController = {
 	Priority = 53,
 	Showing = false, -- something is over the menu
 	Seconds = 0, -- that it has been there
+	_isHeld = true, -- until there is a screen to put this over
 	Opened = Signal.new(), -- a chest or a capsule
 	Revealed = Signal.new(), -- (rarity) a prize has appeared
 }
@@ -67,7 +69,7 @@ local function opens(reward: Reward): string?
 end
 
 local function showNext()
-	if current or WorldController.Playing or not WorldController.Joined then
+	if current or RewardController._isHeld or WorldController.Playing or not WorldController.Joined then
 		return
 	end
 	local reward = table.remove(queue, 1)
@@ -103,6 +105,19 @@ function RewardController.Continue(_self: any)
 	end
 end
 
+-- Begins to show what is received, which until now has been waiting.
+function RewardController.Release(self: any)
+	if self._isHeld then
+		self._isHeld = false
+		showNext()
+	end
+end
+
+-- What the player can use while something is over the menu.
+function RewardController.Root(self: any): GuiObject?
+	return if self.Showing then view.Frame else nil
+end
+
 -- Says something over the menu: that something cannot be done or, with another colour,
 -- something else.
 function RewardController.Say(_self: any, message: string, color: Color3?)
@@ -119,11 +134,11 @@ function RewardController.Init(self: any)
 		end,
 	})
 	toast = Toast.new(ScreenController.Canvas)
-	view.Continue.Activated:Connect(close)
-	view.Frame.Activated:Connect(function()
+	Ui.onPress(view.Continue, close)
+	Ui.onPress(view.Frame, function()
 		self:Continue()
 	end)
-	view.Wear.Activated:Connect(function()
+	Ui.onPress(view.Wear, function()
 		local item = if current then wearable(current) else nil
 		if item then
 			ProfileController:Choose(item.Kind, item.Id)

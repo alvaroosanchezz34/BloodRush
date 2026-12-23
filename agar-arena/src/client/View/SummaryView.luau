@@ -120,6 +120,7 @@ function SummaryView.new(parent: Instance): SummaryView
 	})
 	local playAgain = Ui.button("Accent", say("PlayAgain"), {
 		Name = "PlayAgain",
+		SelectionOrder = -1,
 		Position = UDim2.new(0.5, 74, 1, -42),
 		Size = UDim2.fromOffset(250, 54),
 	})

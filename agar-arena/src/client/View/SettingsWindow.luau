@@ -103,16 +103,16 @@ function SettingsWindow.new(parent: Instance, choose: (name: string, value: numb
 				BackgroundTransparency = 0,
 				Parent = row,
 			}, { Ui.pill(), value })
-			switch.Activated:Connect(function()
+			Ui.onPress(switch, function()
 				choose(name, setting.Min + setting.Max - current[name])
 			end)
 			switches[name] = switch
 		else
 			local less, more = stepButton(-1, -202), stepButton(1, -20)
-			less.Activated:Connect(function()
+			Ui.onPress(less, function()
 				choose(name, math.max(current[name] - setting.Step, setting.Min))
 			end)
-			more.Activated:Connect(function()
+			Ui.onPress(more, function()
 				choose(name, math.min(current[name] + setting.Step, setting.Max))
 			end)
 			value.AnchorPoint = Vector2.new(0.5, 0)

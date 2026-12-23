@@ -25,6 +25,7 @@ return Freeze.deep({
 	Net = require(script.Net),
 	Camera = require(script.Camera),
 	Input = require(script.Input),
+	Guide = require(script.Guide),
 	Quality = require(script.Quality),
 
 	Rarities = require(script.Rarities),

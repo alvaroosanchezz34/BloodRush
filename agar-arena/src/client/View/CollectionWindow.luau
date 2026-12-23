@@ -17,6 +17,7 @@ local Items = require(Shared.Progress.Items)
 local Action = require(script.Parent.Action)
 local Pictures = require(script.Parent.Pictures)
 local Purse = require(script.Parent.Purse)
+local Scroll = require(script.Parent.Scroll)
 local Showcase = require(script.Parent.Showcase)
 local Tabs = require(script.Parent.Tabs)
 local Ui = require(script.Parent.Ui)
@@ -134,7 +135,7 @@ local function newTile(press: (tile: Tile) -> ()): Tile
 		Check = check,
 		Id = nil,
 	}
-	button.Activated:Connect(function()
+	Ui.onPress(button, function()
 		press(tile)
 	end)
 	return tile
@@ -149,6 +150,7 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 	local selected = "" -- Id of the one in the preview
 	local order: { string } = {} -- the Ids of this kind, as they are in the grid
 	local gridHeight = LEAST_HEIGHT - GRID_TOP
+	local above = 0 -- pixels of the grid that are over the view
 	local tiles: { Tile } = {}
 
 	-- On the left, how the player would look and what can be done with the selected one.
@@ -292,14 +294,15 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 		tile.Check.Visible = (current.Profile.Look :: any)[KINDS[kind]] == id
 	end
 
-	-- Each row of tiles goes to a row of the grid that is in view.
+	-- Each row of tiles goes to a row of the grid that is in view, and there is one more on
+	-- each side, so that there is always something to see and to choose with a gamepad.
 	local function showGrid()
 		local current = state
 		if current == nil then
 			return
 		end
 		local rows = #tiles / COLUMNS
-		local first = math.max(math.floor(grid.CanvasPosition.Y / ROW_HEIGHT), 0)
+		local first = math.max(math.floor(above / ROW_HEIGHT) - 1, 0)
 		for row = first, first + rows - 1 do
 			for column = 0, COLUMNS - 1 do
 				local tile = tiles[row % rows * COLUMNS + column + 1]
@@ -364,6 +367,7 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 		end
 		grid.CanvasSize = UDim2.fromOffset(0, math.ceil(#order / COLUMNS) * ROW_HEIGHT)
 		grid.CanvasPosition = Vector2.zero
+		above = 0
 	end
 
 	local function choose(index: number)
@@ -376,6 +380,21 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 		end
 	end
 
+	local function press(tile: Tile)
+		local id, current = tile.Id, state
+		if id == nil or current == nil then
+			return
+		end
+		local item = Items.find(id)
+		if id == selected and not worn and (item == nil or Items.isOwned(item, current.Profile)) then
+			actions.Wear(KINDS[kind], id) -- the second time, it is to wear it
+			return
+		end
+		selected = id
+		actions.LookAt({ id })
+		show()
+	end
+
 	local function arrange(height: number)
 		gridHeight = height - GRID_TOP
 		grid.Size = UDim2.fromOffset(RIGHT_WIDTH + 2, gridHeight)
@@ -385,16 +404,9 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 		preview.Position = UDim2.new(0.5, 0, 0, top)
 		preview.Size = UDim2.fromOffset(side, side)
 		details.Position = UDim2.fromOffset(0, top + side + 10)
-		-- One more row than the ones that fit, for when two are only seen in part.
-		for _ = #tiles + 1, (math.ceil(gridHeight / ROW_HEIGHT) + 1) * COLUMNS do
-			local tile = newTile(function(pressed: Tile)
-				local id = pressed.Id
-				if id then
-					selected = id
-					actions.LookAt({ id })
-					show()
-				end
-			end)
+		-- The ones that fit, one more for when two are only seen in part, and the other two.
+		for _ = #tiles + 1, (math.ceil(gridHeight / ROW_HEIGHT) + 3) * COLUMNS do
+			local tile = newTile(press)
 			tile.Frame.Parent = grid
 			table.insert(tiles, tile)
 		end
@@ -411,7 +423,10 @@ function CollectionWindow.new(parent: Instance, actions: Actions): CollectionWin
 	end
 	tabs.Set(kind)
 	arrange(LEAST_HEIGHT)
-	grid:GetPropertyChangedSignal("CanvasPosition"):Connect(showGrid)
+	Scroll.watch(grid, function(place: Vector2)
+		above = place.Y
+		showGrid()
+	end)
 
 	local open = window.Open
 	window.Open = function()

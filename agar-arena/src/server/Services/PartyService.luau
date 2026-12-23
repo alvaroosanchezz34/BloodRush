@@ -15,6 +15,8 @@
 	  "Party", { Members, Arena? }     to its members when something changes. Without members,
 	                                   there is no group any more. Arena is where the others
 	                                   are, for whoever has just got in
+	  "Expected"                       to whoever has come after a player who is here: they will
+	                                   probably be in a group in a moment
 	  "Invitation", { UserId, Name }   to whoever has to answer
 	  "PartyAnswer", { UserId, Name, Answer }   how an invitation has ended without joining:
 	                                   "No", "Full" or "Gone"
@@ -279,6 +281,16 @@ local function cameFor(session: Session, host: Session): boolean
 	return player.FollowUserId == userId or (player:GetJoinData() :: any).ReferredByPlayerId == userId
 end
 
+-- Whether that player is here. It takes a moment to know if they are friends.
+local function isExpected(session: Session): boolean
+	for _, other in PlayerService.Sessions do
+		if other ~= session and other.Ready and cameFor(session, other) then
+			return true
+		end
+	end
+	return false
+end
+
 local function expire()
 	local now = os.clock()
 	for session, pending in invitations do
@@ -296,6 +308,9 @@ function PartyService.Init(_self: any)
 			followParty(session)
 		end)
 		followParty(session)
+		if partyOf(session) == nil and isExpected(session) then
+			PlayerService:Tell(session, "Expected")
+		end
 	end)
 	FriendService.Met:Connect(function(session: Session, other: Session)
 		for guest, host in { [session] = other, [other] = session } :: { [Session]: Session } do

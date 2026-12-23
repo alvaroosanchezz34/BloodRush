@@ -2,7 +2,8 @@
 --[[
 	InvitationView
 	Somebody asks this player to join their group: who it is, two buttons to answer and how
-	much time is left. It is small, because it can appear in the middle of a chase.
+	much time is left. It is small, because it can appear in the middle of a chase. The
+	mouse and the sticks are busy then: there are keys to answer.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,21 +11,21 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 
 local Action = require(script.Parent.Action)
+local KeyView = require(script.Parent.KeyView)
 local Ui = require(script.Parent.Ui)
 local say = require(script.Parent.say)
 
 local COLORS = Config.Theme.Ui
-local HEIGHT, MOST_WIDTH = 44, 400
-local ACCEPT_WIDTH = { Touch = 84, Keyboard = 104 } -- with a keyboard, it tells which key
-local DECLINE_WIDTH, BUTTON_HEIGHT = 44, 33
+local HEIGHT, MOST_WIDTH = 44, 420
+local ACCEPT_WIDTH, DECLINE_WIDTH, BUTTON_HEIGHT = 84, 44, 33
+local KEY_SIZE = 24
 local GAP, LEFT = 7, 16
 
 export type InvitationView = {
 	Frame: Frame,
 	Accept: TextButton,
 	Decline: TextButton,
-	-- `key` is the one that accepts, or "" when there is no keyboard.
-	Show: (name: string, key: string) -> (),
+	Show: (name: string) -> (),
 	Hide: () -> (),
 	SetRest: (fraction: number) -> (),
 	Place: (center: number, top: number, width: number) -> (), -- with at most that width
@@ -68,32 +69,49 @@ function InvitationView.new(parent: Instance, answer: (accepts: boolean) -> ()):
 		ZIndex = 85,
 		Parent = parent,
 	}, { Ui.corner(16), Ui.outline(0.1, COLORS.Positive), scale, name, text, bar })
-	local size = UDim2.fromOffset(DECLINE_WIDTH, BUTTON_HEIGHT)
-	local decline = Action.new({ Name = "Decline", Size = size, Parent = frame }, function()
+	local decline = Action.new({
+		Name = "Decline",
+		Size = UDim2.fromOffset(DECLINE_WIDTH, BUTTON_HEIGHT),
+		Parent = frame,
+	}, function()
 		answer(false)
 	end)
-	local accept = Action.new({ Name = "Accept", Size = size, Parent = frame }, function()
+	local accept = Action.new({
+		Name = "Accept",
+		Size = UDim2.fromOffset(ACCEPT_WIDTH, BUTTON_HEIGHT),
+		Parent = frame,
+	}, function()
 		answer(true)
 	end)
 	decline.Show("Quiet", say("Decline"))
-	-- Puts a button at that distance from the right side. Returns where the next one goes.
-	local function put(button: TextButton, right: number, width: number): number
+	accept.Show("Accent", say("Accept"))
+	local place = { AnchorPoint = Vector2.new(0.5, 0.5), Parent = frame }
+	local acceptKey = KeyView.new(Config.Input.Accept, KEY_SIZE, place)
+	local declineKey = KeyView.new(Config.Input.Decline, KEY_SIZE, place)
+	-- Puts a button, after its key, at that distance from the right side. Returns where the
+	-- next one goes.
+	local function put(button: TextButton, key: KeyView.KeyView, right: number, width: number): number
 		button.Position = UDim2.new(1, -right - width / 2, 0.5, -1)
-		button.Size = UDim2.fromOffset(width, BUTTON_HEIGHT)
-		return right + width + GAP
+		if key.Width == 0 then
+			return right + width + GAP
+		end
+		key.Frame.Position = UDim2.new(1, -right - width - 4 - key.Width / 2, 0.5, -1)
+		return right + width + 4 + key.Width + GAP
 	end
+	local function arrange()
+		local right = put(decline.Button, declineKey, GAP, DECLINE_WIDTH)
+		right = put(accept.Button, acceptKey, right, ACCEPT_WIDTH)
+		name.Size = UDim2.new(1, -LEFT - right, 0, 18)
+		text.Size = UDim2.new(1, -LEFT - right, 0, 16)
+	end
+	KeyView.Changed:Connect(arrange)
+	arrange()
 	return {
 		Frame = frame,
 		Accept = accept.Button,
 		Decline = decline.Button,
-		Show = function(from: string, key: string)
+		Show = function(from: string)
 			name.Text = from
-			local hasKey = key ~= ""
-			accept.Show("Accent", if hasKey then `{say("Accept")} ({key})` else say("Accept"))
-			local right = put(decline.Button, GAP, DECLINE_WIDTH)
-			right = put(accept.Button, right, if hasKey then ACCEPT_WIDTH.Keyboard else ACCEPT_WIDTH.Touch)
-			name.Size = UDim2.new(1, -LEFT - right, 0, 18)
-			text.Size = UDim2.new(1, -LEFT - right, 0, 16)
 			if not frame.Visible then
 				frame.Visible = true
 				Ui.pop(scale)

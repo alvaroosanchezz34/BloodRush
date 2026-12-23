@@ -25,6 +25,7 @@ local FADE_SECONDS = 0.25
 local PRESSED_COLOR = COLORS.AccentStart
 
 local fader: Fader.Fader
+local marks: { [string]: (isMarked: boolean) -> () } = {}
 local pressed: { [InputObject]: () -> () } = {} -- what to do when each touch ends
 
 local ActionsController = {
@@ -71,12 +72,17 @@ local function newButton(
 			Text = say(name),
 		}),
 	})
+	local rest = outline.Color -- of its line, when nobody presses it
+	marks[name] = function(isMarked: boolean)
+		rest = if isMarked then PRESSED_COLOR else COLORS.Outline
+		outline.Color, outline.Thickness = rest, if isMarked then 4 else 1.5
+	end
 	button.InputBegan:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.Touch then
 			outline.Color = PRESSED_COLOR
 			local release = onPress()
 			pressed[input] = function()
-				outline.Color = COLORS.Outline
+				outline.Color = rest
 				release()
 			end
 		end
@@ -85,7 +91,14 @@ local function newButton(
 end
 
 local function refresh()
-	fader:Set(WorldController.Playing and InputController.UsesTouch, FADE_SECONDS)
+	fader:Set(WorldController.Playing and InputController.Scheme == "Touch", FADE_SECONDS)
+end
+
+-- Marks one of the buttons, "Split" or "Throw", because somebody has to be told about it.
+function ActionsController.Highlight(_self: any, name: string?)
+	for each, mark in marks do
+		mark(each == name)
+	end
 end
 
 function ActionsController.Init(_self: any)

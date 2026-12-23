@@ -213,7 +213,8 @@ function MenuView.new(parent: Instance): MenuView
 	version.Text = `v{Config.Game.Version}`
 	version.TextSize, version.TextTransparency = 11, 0.5
 
-	local play = Ui.button("Accent", say("Play"), { Name = "Play" })
+	-- A gamepad begins with the most important button of each screen.
+	local play = Ui.button("Accent", say("Play"), { Name = "Play", SelectionOrder = -1 })
 	local playLabel = play:FindFirstChild("Label") :: TextLabel
 
 	local cards: { Card } = {}

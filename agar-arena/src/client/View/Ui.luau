@@ -23,8 +23,13 @@ local POP = TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
 type Properties = { [string]: any }
 
+local presses: { [GuiObject]: { () -> () } } = {}
+
 local Ui = {
 	Clicked = Signal.new(), -- any button has been pressed
+	-- What there is to press and what each one does. FocusController presses them for whoever
+	-- has a gamepad.
+	Presses = presses,
 }
 
 local function set(instance: any, properties: Properties)
@@ -105,12 +110,65 @@ function Ui.strongShadow(): any
 	return create("UIStroke", { Color = COLORS.Shade, Thickness = 2.5, Transparency = 0.15 })
 end
 
+-- Something that can be pressed: a button, or a box to write in.
+function Ui.addPress(element: GuiObject, act: () -> ())
+	local list = presses[element]
+	if list == nil then
+		list = {}
+		presses[element] = list
+		element.Destroying:Once(function()
+			presses[element] = nil
+		end)
+	end
+	table.insert(list, act)
+end
+
+-- What a button does. Its event is not used on its own: a gamepad has to do the same.
+function Ui.onPress(button: TextButton, act: () -> ())
+	Ui.addPress(button, act)
+	button.Activated:Connect(function()
+		act()
+	end)
+end
+
+-- How big a button is: a little more while it is chosen.
+local function grow(button: Instance, value: number)
+	local scale = button:FindFirstChildOfClass("UIScale")
+	if scale then
+		TweenService:Create(scale, QUICK, { Scale = value }):Play()
+	end
+end
+
+function Ui.setHover(button: GuiObject, isOver: boolean)
+	grow(button, if isOver then 1.05 else 1)
+end
+
+-- Does what a click on it would do.
+function Ui.press(element: GuiObject)
+	for _, act in presses[element] or {} :: { () -> () } do
+		task.spawn(act)
+	end
+end
+
+-- Whether nothing hides it: neither itself nor what it is inside of, up to `root`. False when
+-- it is not inside of it.
+function Ui.isShown(element: GuiObject, root: Instance?): boolean
+	local current: any = element
+	while current and current ~= root and current:IsA("GuiObject") do
+		if not current.Visible then
+			return false
+		end
+		current = current.Parent
+	end
+	return root == nil or current == root
+end
+
 -- Grows under the cursor and shrinks while pressed.
 local function animate(button: TextButton)
-	local scale = create("UIScale", { Parent = button })
+	create("UIScale", { Parent = button })
 	local function animateOn(event: RBXScriptSignal, value: number)
 		event:Connect(function()
-			TweenService:Create(scale, QUICK, { Scale = value }):Play()
+			grow(button, value)
 		end)
 	end
 	animateOn(button.MouseEnter, 1.05)
@@ -129,7 +187,7 @@ function Ui.plainButton(properties: Properties, children: { any }?): TextButton
 	}, children)
 	set(button, properties)
 	animate(button)
-	button.Activated:Connect(function()
+	Ui.onPress(button, function()
 		Ui.Clicked:Fire()
 	end)
 	return button

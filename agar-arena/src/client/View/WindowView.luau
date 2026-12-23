@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 
+local KeyView = require(script.Parent.KeyView)
 local Ui = require(script.Parent.Ui)
 local create = require(script.Parent.create)
 local say = require(script.Parent.say)
@@ -56,8 +57,14 @@ function WindowView.new(parent: Instance, name: string, width: number, height: n
 		Size = UDim2.fromOffset(44, 44),
 		BackgroundColor3 = COLORS.Outline,
 		BackgroundTransparency = 0.6,
+		SelectionOrder = 10, -- the last thing that somebody comes to a window for
 	}, {
 		Ui.pill(),
+		KeyView.new(Config.Input.Decline, 22, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(1, -5, 1, -5),
+			ZIndex = 3,
+		}).Frame,
 		-- A cross made of two bars.
 		create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),

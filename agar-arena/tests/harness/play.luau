@@ -3,7 +3,8 @@
 	Helpers for the specs that run the whole game: start it, control players, put cells
 	where a spec needs them and measure what happens.
 
-	Unless a spec asks for them, there are no wild cells and no dangers.
+	Unless a spec asks for them, there are no wild cells and no dangers, and whoever comes for
+	the first time sees the menu, like everybody else.
 ]]
 
 local roblox = require("@lune/roblox")
@@ -49,6 +50,10 @@ function play.start(options: any, clients: { any }): (any, any, ...any)
 	local settings = table.clone(options)
 	settings.Wild = settings.Wild or false
 	settings.Hazards = settings.Hazards or false
+	if not settings.PlaysAtOnce then
+		settings.Changes = table.clone(settings.Changes or {})
+		table.insert(settings.Changes, { "Guide", "PlaysAtOnce = true", "PlaysAtOnce = false" })
+	end
 	local engine = Engine.new(settings)
 	local server = engine:StartServer()
 	local joined = {}

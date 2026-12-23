@@ -7,6 +7,7 @@ local roblox = require("@lune/roblox")
 
 local Engine = require("../harness/Engine")
 local check = require("../harness/check")
+local layout = require("../harness/layout")
 local play = require("../harness/play")
 
 local KeyCode = roblox.Enum.KeyCode
@@ -824,7 +825,7 @@ return function(test)
 		finish(server, ana, 60)
 		engine:Run(1.2)
 		check.equal(week.Own.Note.Text, missing(last - 60))
-		check.equal(week.List.CanvasPosition.Y, 0)
+		check.that(layout.isInView(week.List, week.List.Row1), "the first one is not in view")
 
 		-- Who is far down in the list sees their own row without looking for it.
 		for _ = 1, 6 do
@@ -834,9 +835,7 @@ return function(test)
 		engine:Run(1.2)
 		local place = tonumber(week.Own.CupPlace.Text)
 		check.between(place, 80, 100, "place")
-		local top = week.List.CanvasPosition.Y
-		local row = week.List[`Row{place}`].Position.Y.Offset
-		check.that(row >= top and row < top + week.List.Size.Y.Offset, "their row is not in view")
+		check.that(layout.isInView(week.List, week.List[`Row{place}`]), "their row is not in view")
 
 		local private, privateServer, beto = start({ Data = data, Private = true }, { { UserId = 2 } })
 		private:Run(3)

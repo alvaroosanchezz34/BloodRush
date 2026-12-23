@@ -15,6 +15,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
 local Fader = require(script.Parent.Parent.View.Fader)
+local Scroll = require(script.Parent.Parent.View.Scroll)
 local create = require(script.Parent.Parent.View.create)
 
 local DESIGN_SIZE = Vector2.new(1280, 720)
@@ -112,7 +113,8 @@ function ScreenController.Start(_self: any)
 	end
 end
 
-function ScreenController.Update(self: any, _dt: number)
+function ScreenController.Update(self: any, dt: number)
+	Scroll.update(dt)
 	local camera = Workspace.CurrentCamera
 	if camera and camera.ViewportSize ~= self._screenSize and camera.ViewportSize.Y > 1 then
 		self:_fit(camera.ViewportSize)

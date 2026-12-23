@@ -82,7 +82,7 @@ local function companions(): { MinimapView.Companion }
 end
 
 local function arrange()
-	if InputController.UsesTouch then
+	if InputController.Scheme == "Touch" then
 		-- The thumbs cover the lower corners.
 		minimap:Place(Vector2.zero, UDim2.fromOffset(TOUCH_MAP_LEFT, 66), TOUCH_MAP_SIZE)
 		NewsController:SetSides(TOUCH_MAP_LEFT + TOUCH_MAP_SIZE, RankingView.SIDE)

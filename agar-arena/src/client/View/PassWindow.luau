@@ -16,6 +16,7 @@ local Choices = require(Shared.Progress.Choices)
 local Action = require(script.Parent.Action)
 local Pictures = require(script.Parent.Pictures)
 local Purse = require(script.Parent.Purse)
+local Scroll = require(script.Parent.Scroll)
 local Showcase = require(script.Parent.Showcase)
 local Ui = require(script.Parent.Ui)
 local WindowView = require(script.Parent.WindowView)
@@ -126,9 +127,7 @@ local function newCell(track: Pass.Track, tier: number, claim: () -> ()): Cell
 		BackgroundColor3 = COLORS.Outline,
 		BackgroundTransparency = 0.84,
 	}, { Ui.corner(12), outline, showcase.Frame, name, shade, check, lock })
-	button.Activated:Connect(function()
-		claim()
-	end)
+	Ui.onPress(button, claim)
 	return {
 		Frame = button,
 		Outline = outline,
@@ -251,6 +250,7 @@ function PassWindow.new(parent: Instance, actions: Actions): PassWindow
 		Name = "Claim",
 		Position = UDim2.fromOffset(INNER - 120, FOOTER_TOP + 21),
 		Size = UDim2.fromOffset(240, 42),
+		SelectionOrder = -1,
 	}, claim)
 	for _, element in
 		{
@@ -296,7 +296,7 @@ function PassWindow.new(parent: Instance, actions: Actions): PassWindow
 	window.Open = function()
 		open()
 		-- The first one that is not complete, with the one before it in view.
-		scroll.CanvasPosition = Vector2.new(math.max(tierShown - 2, 0) * (CELL_WIDTH + CELL_GAP), 0)
+		Scroll.to(scroll, Vector2.new(math.max(tierShown - 2, 0) * (CELL_WIDTH + CELL_GAP), 0))
 	end
 
 	return {

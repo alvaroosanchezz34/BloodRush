@@ -114,9 +114,7 @@ local function newGift(index: number, claim: () -> ()): Gift
 		shade,
 		check,
 	})
-	button.Activated:Connect(function()
-		claim()
-	end)
+	Ui.onPress(button, claim)
 	return { Frame = button, Outline = outline, Shade = shade, Check = check }
 end
 

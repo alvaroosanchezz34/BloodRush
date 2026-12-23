@@ -86,6 +86,12 @@ return function(test)
 			{ "Net.TickRate", 0 },
 			{ "Camera.FieldOfView", 180 },
 			{ "Input.Joystick.Deadzone", 1 },
+			{ "Input.Stick.Full", 0.15, "Input.Stick.Deadzone" }, -- before it begins to count
+			{ "Input.Repeat.Seconds", 0 },
+			{ "Input.PreviousTab", Config.Input.Split }, -- the same buttons for two things
+			{ "Guide.SplitMass", 30 }, -- before it is possible to divide
+			{ "Guide.ThrowMass", 30 },
+			{ "Guide.NewLives", 1.5 },
 			{ "Cell.Absorb.MassRatio", 1 },
 			{ "Modes.Classic.MaxPieces", 13, "Modes.1.MaxPieces" },
 			{ "Modes.Classic.Radius", 501, "Modes.1.Radius" }, -- above Arena.Radius

@@ -42,6 +42,17 @@ function Joystick.new(): Joystick
 	}, Joystick)
 end
 
+-- Takes the dead zone out of a stick: a vector whose length goes from 0 to 1 while that of
+-- (x, y) goes from `deadzone` to `full`.
+function Joystick.aim(x: number, y: number, deadzone: number, full: number): (number, number)
+	local distance = math.sqrt(x * x + y * y)
+	if distance <= deadzone then
+		return 0, 0
+	end
+	local throttle = math.min((distance - deadzone) / (full - deadzone), 1)
+	return x / distance * throttle, y / distance * throttle
+end
+
 -- `screenSize` is the shorter side of the screen.
 function Joystick.Begin(self: Joystick, x: number, y: number, screenSize: number)
 	self.Active = true
@@ -63,13 +74,7 @@ function Joystick.Move(self: Joystick, x: number, y: number)
 		self.OriginY += dy * excess
 	end
 
-	local deadzone = JOYSTICK.Deadzone * self.Radius
-	if distance <= deadzone then
-		self._directionX, self._directionY = 0, 0
-	else
-		local throttle = math.min((distance - deadzone) / (self.Radius - deadzone), 1)
-		self._directionX, self._directionY = dx / distance * throttle, dy / distance * throttle
-	end
+	self._directionX, self._directionY = Joystick.aim(dx, dy, JOYSTICK.Deadzone * self.Radius, self.Radius)
 end
 
 function Joystick.End(self: Joystick)

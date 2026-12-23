@@ -12,6 +12,7 @@ local Config = require(Shared.Config)
 local Cup = require(Shared.Economy.Cup)
 
 local Pictures = require(script.Parent.Pictures)
+local Scroll = require(script.Parent.Scroll)
 local Ui = require(script.Parent.Ui)
 local create = require(script.Parent.create)
 local say = require(script.Parent.say)
@@ -322,7 +323,7 @@ function CupWeek.new(parent: Instance, width: number, height: number): CupWeek
 			seen = state.Place
 			-- In the middle of what can be seen, without cutting the first row.
 			local above = (state.Place or 1) - 1 - math.floor(height / ROW_HEIGHT / 2)
-			list.CanvasPosition = Vector2.new(0, math.max(above, 0) * ROW_HEIGHT)
+			Scroll.to(list, Vector2.new(0, math.max(above, 0) * ROW_HEIGHT))
 		end
 	end
 

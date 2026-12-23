@@ -112,7 +112,7 @@ return function(test)
 		local banner = canvas(beto).Invitation
 		check.that(banner.Visible, "the invitation")
 		check.equal(banner.From.Text, "Ana")
-		check.equal(banner.Accept.Label.Text, "ACCEPT (Y)")
+		check.equal(banner.Accept.Label.Text, "ACCEPT")
 		check.equal(canvas(carla).Invitation.Visible, false, "the invitation of somebody else")
 		check.equal(beto.Played.Prize, heard + 1, "the sound of an invitation")
 		beto:Click(banner.Accept)

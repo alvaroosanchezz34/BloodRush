@@ -76,6 +76,15 @@ local function newSignal()
 		return connection
 	end
 
+	function signal.Once(_: any, handler: any)
+		local connection: any
+		connection = signal:Connect(function(...: any)
+			connection.Disconnect()
+			handler(...)
+		end)
+		return connection
+	end
+
 	function signal.Fire(_: any, ...: any)
 		for _, connection in table.clone(connections) do
 			if connection.Connected then
@@ -127,6 +136,9 @@ end
 -- Hooks into Lune's instances ------------------------------------------------
 
 local EVENTS = {
+	Instance = { "Destroying" }, -- never fired: nothing is destroyed that has to know it
+	GuiService = { "MenuOpened", "MenuClosed" },
+	InputAction = { "Pressed", "Released", "StateChanged" },
 	RunService = { "Heartbeat" },
 	Players = { "PlayerAdded", "PlayerRemoving" },
 	UserInputService = { "InputBegan", "InputEnded", "TouchStarted", "TouchMoved", "TouchEnded" },
@@ -442,6 +454,31 @@ local function installHooks()
 	roblox.implementMethod("UserInputService", "GetMouseLocation", function(service: any)
 		return machineOf(service).Mouse
 	end)
+	roblox.implementMethod("UserInputService", "GetImageForKeyCode", function(service: any, key: any)
+		return if machineOf(service).HasKeyImages then `rbxasset://textures/ui/Controls/{key.Name}.png` else ""
+	end)
+	-- With a German keyboard: these two letters are in each other's place.
+	roblox.implementMethod("UserInputService", "GetStringForKeyCode", function(_: any, key: any)
+		return if key.Name == "Y" then "Z" elseif key.Name == "Z" then "Y" else key.Name
+	end)
+	roblox.implementMethod("UserInputService", "GetFocusedTextBox", function(service: any)
+		return machineOf(service).Writing
+	end)
+	roblox.implementMethod("TextBox", "CaptureFocus", function(box: any)
+		machineOf(box).Writing = box
+	end)
+	roblox.implementMethod("TextBox", "ReleaseFocus", function(box: any, submitted: boolean?)
+		if machineOf(box).Writing == box then
+			machineOf(box).Writing = nil
+			signalOf(box, "FocusLost"):Fire(submitted == true)
+		end
+	end)
+
+	-- The buttons of a gamepad, which only arrive as actions.
+	roblox.implementMethod("InputAction", "GetState", function(action: any)
+		local isStick = action.Type.Name == "Direction2D"
+		return machineOf(action)._states[action] or (if isStick then roblox.Vector2.zero else false)
+	end)
 	roblox.implementMethod("StarterGui", "SetCoreGuiEnabled", function() end)
 	roblox.implementMethod("StarterGui", "SetCore", function(service: any, name: string)
 		-- The first attempts fail in Roblox too, until its own scripts have loaded.
@@ -631,6 +668,11 @@ local function newMachine(kind: string, place: string)
 		_renderSteps = {},
 		_observers = {},
 		_inbox = {}, -- network events waiting for the next frame
+
+		HasKeyImages = true, -- Roblox knows the gamepad that is connected
+		Writing = nil, -- the text box where the player is
+		_states = {}, -- of the actions of the gamepad that are not at rest
+		_isMenuOpen = false, -- the one of Roblox
 	}, Machine)
 	current._machines[machine.Game] = machine
 	for _, change in current._changes do
@@ -650,8 +692,20 @@ function Machine._load(self: any, source: any): any
 	})
 end
 
+-- The modules that ask something that only Roblox knows, and what they get here.
+local DOUBLES: { [string]: any } = {
+	["View.areaOf"] = function(gui: any): (any, any)
+		local box = layout.box(gui)
+		return roblox.Vector2.new(box.Left, box.Top), roblox.Vector2.new(box.Right - box.Left, box.Bottom - box.Top)
+	end,
+}
+
 function Machine._requireInstance(self: any, target: any): any
 	assert(typeof(target) == "Instance" and target.ClassName == "ModuleScript", "require needs a ModuleScript")
+	local double = DOUBLES[`{target.Parent.Name}.{target.Name}`]
+	if double then
+		return double
+	end
 	local module = self._modules[target]
 	if module == nil then
 		module = { Loading = true }
@@ -711,6 +765,7 @@ function Machine._frame(self: any, dt: number)
 			gui.AbsolutePosition = roblox.Vector2.new(0, if covers then -TOP_BAR else 0)
 			gui.AbsoluteSize = self.Camera.ViewportSize - (if covers then roblox.Vector2.zero else self.Notch)
 		end
+		self:_letGo()
 		table.sort(self._renderSteps, function(a: any, b: any)
 			return a.Priority < b.Priority
 		end)
@@ -779,20 +834,100 @@ function Machine.Click(_self: any, button: any)
 	signalOf(button, "Activated"):Fire()
 end
 
--- Scrolls a frame down to `y`, or as far as it goes. Returns where it has stopped.
+-- Tells an action what its button or its stick is doing.
+function Machine._setAction(self: any, action: any, state: any)
+	local before = self._states[action]
+	if before == state then
+		return
+	end
+	self._states[action] = state
+	if action.Type.Name == "Bool" then
+		signalOf(action, if state then "Pressed" else "Released"):Fire()
+	end
+	signalOf(action, "StateChanged"):Fire(action:GetState())
+end
+
+-- A context that has been turned off lets everything go.
+function Machine._letGo(self: any)
+	for action in table.clone(self._states) do
+		if not action.Parent.Enabled then
+			self:_setAction(action, nil)
+		end
+	end
+end
+
+-- A button or a stick of the gamepad. Each context of the game gets it in order of priority,
+-- until one of them keeps it; the menu of Roblox goes before all of them.
+function Machine._tellPad(self: any, key: any, state: any)
+	if self._isMenuOpen then
+		return
+	end
+	local contexts = {}
+	for _, instance in self.Game:GetService("ReplicatedStorage"):GetChildren() do
+		if instance.ClassName == "InputContext" and instance.Enabled then
+			table.insert(contexts, instance)
+		end
+	end
+	table.sort(contexts, function(a: any, b: any)
+		return a.Priority > b.Priority
+	end)
+	for _, context in contexts do
+		local isKept = false
+		for _, action in context:GetChildren() do
+			local binding = action:FindFirstChildOfClass("InputBinding")
+			if binding.KeyCode == key then
+				self:_setAction(action, state)
+				isKept = context.Sink
+			end
+		end
+		if isKept then
+			return
+		end
+	end
+end
+
+-- Presses a button of the gamepad: "ButtonA". Returns the function that releases it.
+function Machine.HoldPad(self: any, name: string): () -> ()
+	local key = roblox.Enum.KeyCode[name]
+	self:_tellPad(key, true)
+	return function()
+		self:_tellPad(key, nil)
+	end
+end
+
+function Machine.PressPad(self: any, name: string)
+	self:HoldPad(name)()
+end
+
+-- Moves the left stick (1) or the right one (2). As in Roblox, up is positive.
+function Machine.MoveStick(self: any, stick: number, x: number, y: number)
+	local isAtRest = x == 0 and y == 0
+	self:_tellPad(roblox.Enum.KeyCode[`Thumbstick{stick}`], if isAtRest then nil else roblox.Vector2.new(x, y))
+end
+
+-- Opens or closes the menu of Roblox.
+function Machine.SetRobloxMenu(self: any, isOpen: boolean)
+	self._isMenuOpen = isOpen
+	signalOf(self.Game:GetService("GuiService"), if isOpen then "MenuOpened" else "MenuClosed"):Fire()
+end
+
+-- Scrolls a frame down to `y`, or as far as it goes. Returns where it has stopped. In the
+-- pixels of the interface.
 function Machine.Scroll(self: any, frame: any, y: number): number
 	assert(frame:IsA("ScrollingFrame"), `{frame:GetFullName()} cannot be scrolled`)
 	local box = layout.find(layout.of(self.Player.PlayerGui.Hud), frame)
 	local last = frame.CanvasSize.Y.Offset - (box.Bottom - box.Top) / box.Scale
-	frame.CanvasPosition = roblox.Vector2.new(0, math.max(math.min(y, last), 0))
+	local place = math.max(math.min(y, last), 0)
+	frame.CanvasPosition = roblox.Vector2.new(0, if layout.CanvasInScreenPixels then place * box.Scale else place)
 	signalOf(frame, "CanvasPosition changed"):Fire()
-	return frame.CanvasPosition.Y
+	return place
 end
 
 -- Writes something in a text box, and accepts it.
-function Machine.Type(_self: any, box: any, text: string)
+function Machine.Type(self: any, box: any, text: string)
 	assert(box:IsA("TextBox"), `{box:GetFullName()} is not a text box`)
 	box.Text = text
+	self.Writing = nil
 	signalOf(box, "FocusLost"):Fire(true)
 end
 
@@ -824,12 +959,15 @@ function Machine.Touch(self: any, x: number, y: number, processed: boolean?)
 	}
 end
 
-function Machine.SetTouch(self: any, touch: boolean)
+-- What the player uses: "KeyboardAndMouse", "Touch" or "Gamepad".
+function Machine.SetDevice(self: any, name: string)
 	local service = self.Game:GetService("UserInputService")
-	service.PreferredInput = if touch
-		then roblox.Enum.PreferredInput.Touch
-		else roblox.Enum.PreferredInput.KeyboardAndMouse
+	service.PreferredInput = roblox.Enum.PreferredInput[name]
 	signalOf(service, "PreferredInput changed"):Fire()
+end
+
+function Machine.SetTouch(self: any, touch: boolean)
+	self:SetDevice(if touch then "Touch" else "KeyboardAndMouse")
 end
 
 -- The engine -----------------------------------------------------------------
@@ -996,6 +1134,7 @@ export type ClientOptions = {
 	Screen: any?, -- Vector2
 	Notch: any?, -- Vector2: pixels of the screen where interface cannot be placed
 	Touch: boolean?,
+	Gamepad: boolean?,
 	Locale: string?, -- for the games
 	MenuLocale: string?, -- for the menus of Roblox; the same if nothing is said
 	UserId: number?, -- to come back as somebody who was here before
@@ -1081,7 +1220,7 @@ function Engine.Join(self: any, options: ClientOptions?): any
 	client.Camera = camera
 	player.LocaleId = settings.Locale or "en-us"
 	game:GetService("LocalizationService").RobloxLocaleId = settings.MenuLocale or player.LocaleId
-	client:SetTouch(settings.Touch == true)
+	client:SetDevice(if settings.Gamepad then "Gamepad" elseif settings.Touch then "Touch" else "KeyboardAndMouse")
 
 	for _, other in self._clients do
 		self:_showPlayer(client, other.Player.Name, other.Player.UserId)

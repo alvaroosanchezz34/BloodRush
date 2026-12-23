@@ -185,6 +185,7 @@ function PartyWindow.new(parent: Instance, actions: Actions): PartyWindow
 	call.Show("Accent", say("CallFriends"))
 	local leave = Action.new({
 		Name = "Leave",
+		SelectionOrder = 1, -- what somebody comes here for is the others
 		Position = UDim2.fromOffset(INNER - CALL_WIDTH - 10 - LEAVE_WIDTH / 2, BUTTONS_TOP + BUTTON_HEIGHT / 2),
 		Size = UDim2.fromOffset(LEAVE_WIDTH, BUTTON_HEIGHT),
 		Parent = content,

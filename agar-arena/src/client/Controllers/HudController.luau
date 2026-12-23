@@ -1,8 +1,7 @@
 --!strict
 --[[
 	HudController
-	The least that a player needs while playing: their mass, how long they are protected
-	and, at the start of each life, a short hint about the controls.
+	The least that a player needs while playing: their mass and how long they are protected.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,27 +11,21 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Fader = require(script.Parent.Parent.View.Fader)
 local Ui = require(script.Parent.Parent.View.Ui)
 local say = require(script.Parent.Parent.View.say)
-local InputController = require(script.Parent.InputController)
 local ScreenController = require(script.Parent.ScreenController)
 local WorldController = require(script.Parent.WorldController)
 
 local COLORS = Config.Theme.Ui
 local FONTS = Config.Theme.Fonts
 local FADE_SECONDS = 0.35
-local HINT_SECONDS = 7
 local FLASH_SECONDS = 0.4 -- the mass lights up for this long when it grows
 
 local massValue: TextLabel
 local shieldText: TextLabel
-local hintText: TextLabel
-local keysText: TextLabel
 local mass: Fader.Fader
 local shield: Fader.Fader
-local hint: Fader.Fader
 
 local HudController = {
 	Priority = 50,
-	_hintTime = 0, -- seconds the hint has left on screen
 	_shownMass = -1,
 	_shownShield = -1,
 	_flash = 0, -- from 1 to 0 after growing
@@ -72,49 +65,26 @@ local function buildMass(): Frame
 	})
 end
 
-local function floatingText(name: string, above: number, size: number, color: Color3): TextLabel
-	return Ui.text({
-		Name = name,
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -above),
-		Size = UDim2.fromOffset(620, 26),
-		TextSize = size,
-		TextColor3 = color,
-	}, { Ui.textShadow() })
-end
-
 local function refresh()
-	local playing, connecting = WorldController.Playing, not WorldController.Joined
-	mass:Set(playing, FADE_SECONDS)
-	keysText.Text = ""
-	if connecting then
-		hintText.Text = say("Connecting")
-	elseif playing then
-		hintText.Text = say(if InputController.UsesTouch then "HintTouch" else "HintPointer")
-		keysText.Text = if InputController.UsesTouch then "" else say("KeysPointer")
-		HudController._hintTime = HINT_SECONDS
-	end
-	hint:Set(connecting or playing, FADE_SECONDS)
+	mass:Set(WorldController.Playing, FADE_SECONDS)
 end
 
 function HudController.Init(_self: any)
 	local massPanel = buildMass()
-	shieldText = floatingText("Shield", 74, 17, COLORS.AccentStart)
-	hintText = floatingText("Hint", 26, 18, COLORS.Text)
-	keysText = floatingText("Keys", 0, 15, COLORS.MutedText)
-	local hintGroup = Ui.group({
-		Name = "Hints",
+	shieldText = Ui.text({
+		Name = "Shield",
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -106),
-		Size = UDim2.fromOffset(620, 56),
-	}, { hintText, keysText })
-	for _, element in { massPanel, shieldText, hintGroup } :: { any } do
+		Position = UDim2.new(0.5, 0, 1, -74),
+		Size = UDim2.fromOffset(620, 26),
+		TextSize = 17,
+		TextColor3 = COLORS.AccentStart,
+	}, { Ui.textShadow() })
+	for _, element in { massPanel, shieldText } :: { any } do
 		element.Parent = ScreenController.Canvas
 	end
-	mass, shield, hint = Fader.new(massPanel), Fader.new(shieldText), Fader.new(hintGroup)
+	mass, shield = Fader.new(massPanel), Fader.new(shieldText)
 
 	WorldController.StateChanged:Connect(refresh)
-	InputController.SchemeChanged:Connect(refresh)
 	refresh()
 end
 
@@ -154,12 +124,6 @@ function HudController.Update(self: any, dt: number)
 	self:_showShield()
 	if WorldController.Playing then
 		self:_showMass(dt)
-		if self._hintTime > 0 then
-			self._hintTime -= dt
-			if self._hintTime <= 0 then
-				hint:Set(false, FADE_SECONDS)
-			end
-		end
 	end
 end
 

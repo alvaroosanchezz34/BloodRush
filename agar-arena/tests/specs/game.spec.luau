@@ -62,7 +62,7 @@ return function(test)
 		local engine, server, ana = start({ Pellets = 0 }, { { Ping = 0.1 } })
 		local canvas = play.canvas(ana)
 		check.equal(canvas.Menu.Visible, true, "menu")
-		for _, name in { "Mass", "Shield", "Hints", "Ranking", "Minimap", "Actions", "Summary" } do
+		for _, name in { "Mass", "Shield", "Guide", "Keys", "Ranking", "Minimap", "Actions", "Summary" } do
 			check.equal(canvas[name].Visible, false, `{name} in the menu`)
 		end
 		check.equal(#serverWorld(server).Cells, 0)
@@ -74,12 +74,11 @@ return function(test)
 		check.equal(#serverWorld(server).Cells, 1)
 		check.that(play.own(ana), "the player has no cell")
 		check.equal(canvas.Menu.Visible, false, "menu")
-		for _, name in { "Mass", "Shield", "Hints", "Ranking", "Minimap" } do
+		for _, name in { "Mass", "Shield", "Guide", "Ranking", "Minimap" } do
 			check.equal(canvas[name].Visible, true, `{name} while playing`)
 		end
 		check.equal(canvas.Mass.Content.Value.Text, "20")
 		engine:Run(8)
-		check.equal(canvas.Hints.Visible, false, "hint after a while")
 		check.equal(canvas.Shield.Visible, false, "protection after a while")
 		checkQuiet(engine)
 	end)

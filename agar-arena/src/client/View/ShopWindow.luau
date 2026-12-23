@@ -251,6 +251,9 @@ function ShopWindow.new(parent: Instance, actions: Actions): ShopWindow
 		Parent = content,
 	}, redeem)
 	redeemButton.Show("Accent", say("Redeem"))
+	Ui.addPress(box, function()
+		box:CaptureFocus()
+	end)
 	box.FocusLost:Connect(function(enterPressed: boolean)
 		if enterPressed then
 			redeem()
